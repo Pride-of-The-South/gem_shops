@@ -131,10 +131,19 @@
         renderCart();
     }
 
+    function clearCartItem(name) {
+        if (!state.cart.has(name)) return;
+        state.cart.delete(name);
+        showStatus('');
+        renderStock();
+        renderCart();
+    }
+
     function renderItemVisual(it, iconClass) {
-        if (it.img) {
+        const src = it.imgUrl || (it.img ? (EWE_IMG_BASE + it.img) : null);
+        if (src) {
             const img = document.createElement('img');
-            img.src = EWE_IMG_BASE + it.img;
+            img.src = src;
             img.alt = '';
             img.onerror = () => {
                 const holder = img.parentElement;
@@ -194,9 +203,18 @@
 
         stockCount.textContent = `${filtered.length} item${filtered.length === 1 ? '' : 's'}`;
         stockGrid.innerHTML = '';
+        stockGrid.hidden = filtered.length === 0;
         stockEmpty.hidden = filtered.length > 0;
+        if (filtered.length === 0) return;
+
+        const COLS = 5;
+        const MIN_CELLS = 15;
+        const totalCells = Math.max(MIN_CELLS, Math.ceil(filtered.length / COLS) * COLS);
 
         filtered.forEach((it) => {
+            const cell = document.createElement('div');
+            cell.className = 'cell';
+
             const qty = state.cart.get(it.name) || 0;
             const tile = document.createElement('div');
             tile.className = 'tile' + (qty > 0 ? ' in-cart' : '');
@@ -235,8 +253,16 @@
             tile.addEventListener('mousemove', positionTip);
             tile.addEventListener('mouseleave', hideTip);
 
-            stockGrid.appendChild(tile);
+            cell.appendChild(tile);
+            stockGrid.appendChild(cell);
         });
+
+        for (let i = filtered.length; i < totalCells; i++) {
+            const emptyCell = document.createElement('div');
+            emptyCell.className = 'cell empty';
+            emptyCell.setAttribute('aria-hidden', 'true');
+            stockGrid.appendChild(emptyCell);
+        }
     }
 
     function renderCart() {
@@ -270,6 +296,7 @@
             ctrl.className = 'cart-ctrl';
             const minus = document.createElement('button');
             minus.type = 'button';
+            minus.title = 'Remove 1';
             minus.textContent = '−';
             minus.addEventListener('click', () => addCart(name, -1));
 
@@ -278,10 +305,19 @@
 
             const plus = document.createElement('button');
             plus.type = 'button';
+            plus.title = 'Add 1';
             plus.textContent = '+';
             plus.addEventListener('click', () => addCart(name, 1));
 
-            ctrl.append(minus, num, plus);
+            const remove = document.createElement('button');
+            remove.type = 'button';
+            remove.className = 'cart-remove';
+            remove.title = 'Clear line';
+            remove.setAttribute('aria-label', `Remove ${it.label}`);
+            remove.innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></svg>';
+            remove.addEventListener('click', () => clearCartItem(name));
+
+            ctrl.append(minus, num, plus, remove);
             row.appendChild(ctrl);
             cartList.appendChild(row);
         });

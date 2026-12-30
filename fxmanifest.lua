@@ -15,6 +15,7 @@ files {
     'web/app.js',
     'web/inter.woff2',
     'web/LICENSE-inter.txt',
+    'web/images/*.svg',
 }
 
 dependencies {

@@ -23,12 +23,20 @@ local ROBBERY_OWNED_ITEMS = {
 local function registerShopItems()
     local inv = getInventory()
     if not inv then return end
+    local resName = GetCurrentResourceName()
     local robberyRunning = (GetResourceState('gem_robbery') == 'started')
     local count = 0
     for name, def in pairs(Config.CustomItems or {}) do
         -- Avoid owner conflict with gem_robbery's dynamically registered items
         if not (robberyRunning and ROBBERY_OWNED_ITEMS[name]) then
-            local ok = pcall(function() inv:RegisterItem(name, def) end)
+            local payload = {}
+            for k, v in pairs(def) do payload[k] = v end
+            local meta = Config.ItemMeta[name]
+            local localImg = (meta and meta.localImg) or (name .. '.svg')
+            if not payload.Image then
+                payload.Image = ('https://cfx-nui-%s/web/images/%s'):format(resName, localImg)
+            end
+            local ok = pcall(function() inv:RegisterItem(name, payload) end)
             if ok then count = count + 1 end
         end
     end
@@ -146,17 +154,25 @@ local function buildClientCatalogue(shop)
         local p = list[i]
         local meta = Config.ItemMeta[p.name] or {}
         local def  = Config.CustomItems[p.name] or {}
+        local imgUrl = nil
+        if meta.eweImg then
+            imgUrl = 'https://cfx-nui-ewe-inventory/web/images/' .. meta.eweImg
+        elseif meta.localImg then
+            imgUrl = 'images/' .. meta.localImg
+        else
+            imgUrl = 'images/' .. p.name .. '.svg'
+        end
         out[#out + 1] = {
-            name  = p.name,
-            price = math.max(0, math.floor(tonumber(p.price) or 0)),
-            label = meta.label or def.Label or p.name,
-            desc  = meta.desc  or def.Description or '',
-            cat   = meta.cat   or 'General',
-            icon  = meta.icon  or 'package',
-            tone  = meta.tone  or '#795cf5',
-            img   = meta.img,
-            w     = meta.w or def.Width or 1,
-            h     = meta.h or def.Height or 1,
+            name   = p.name,
+            price  = math.max(0, math.floor(tonumber(p.price) or 0)),
+            label  = meta.label or def.Label or p.name,
+            desc   = meta.desc  or def.Description or '',
+            cat    = meta.cat   or 'General',
+            icon   = meta.icon  or 'package',
+            tone   = meta.tone  or '#795cf5',
+            imgUrl = imgUrl,
+            w      = meta.w or def.Width or 1,
+            h      = meta.h or def.Height or 1,
         }
     end
     return out
