@@ -1,0 +1,98 @@
+<!doctype html>
+<html lang="en-NZ">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width,initial-scale=1">
+    <title>GEM Shops</title>
+    <link rel="stylesheet" href="style.css">
+</head>
+<body hidden>
+    <main>
+        <header>
+            <div class="mark" id="shop-mark" aria-hidden="true">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                    <path d="M6 2 3 6v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2V6l-3-4Z"/>
+                    <path d="M3 6h18"/>
+                    <path d="M16 10a4 4 0 0 1-8 0"/>
+                </svg>
+            </div>
+            <div class="head-meta">
+                <h1 id="shop-title">24/7 Supermarket</h1>
+                <small id="shop-sub">Cash on hand: $0</small>
+            </div>
+            <label class="search-box">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                    <circle cx="11" cy="11" r="8"/>
+                    <path d="m21 21-4.3-4.3"/>
+                </svg>
+                <input id="search" type="text" placeholder="Search items..." autocomplete="off">
+            </label>
+            <button id="close" title="Close (Esc)" aria-label="Close">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+                    <path d="M18 6 6 18"/><path d="m6 6 12 12"/>
+                </svg>
+            </button>
+        </header>
+
+        <section id="panels">
+            <!-- Left Column: Shop Stock Grid -->
+            <div class="column stock-col">
+                <div class="col-head">
+                    <h2>
+                        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                            <rect width="7" height="7" x="3" y="3" rx="1"/><rect width="7" height="7" x="14" y="3" rx="1"/>
+                            <rect width="7" height="7" x="14" y="14" rx="1"/><rect width="7" height="7" x="3" y="14" rx="1"/>
+                        </svg>
+                        <span>Stock</span>
+                        <small id="stock-count">0 items</small>
+                    </h2>
+                    <div id="cat-pills" class="cat-pills"></div>
+                </div>
+                <div id="stock-grid" class="shop-grid"></div>
+                <div id="stock-empty" class="empty-note" hidden>No matching items.</div>
+            </div>
+
+            <!-- Right Column: Checkout Basket -->
+            <div class="column cart-col">
+                <h2>
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                        <circle cx="8" cy="21" r="1"/><circle cx="19" cy="21" r="1"/>
+                        <path d="M2.05 2.05h2l2.66 12.42a2 2 0 0 0 2 1.58h9.78a2 2 0 0 0 1.95-1.57l1.65-7.43H5.12"/>
+                    </svg>
+                    <span>Basket</span>
+                    <small id="cart-count">0 selected</small>
+                </h2>
+
+                <div id="cart-list" class="cart-list"></div>
+                <div id="cart-empty" class="empty-note">Click an item to add it to your basket.</div>
+
+                <div class="checkout-box">
+                    <div class="summary-row">
+                        <span>Cash on hand</span>
+                        <strong id="cash-val">$0</strong>
+                    </div>
+                    <div class="summary-row total-row">
+                        <span>Total</span>
+                        <strong id="total-val">$0</strong>
+                    </div>
+                    <div id="status-msg" class="status-msg" hidden></div>
+                    <div class="checkout-actions">
+                        <button id="btn-clear" class="btn-ghost" type="button">Clear</button>
+                        <button id="btn-pay" class="btn-primary" type="button" disabled>Pay with Cash</button>
+                    </div>
+                </div>
+            </div>
+        </section>
+
+        <footer>
+            <kbd>Click</kbd><span>Add 1</span>
+            <kbd>Shift+Click</kbd><span>Add 5</span>
+            <kbd>Right-Click</kbd><span>Remove 1</span>
+            <kbd>Esc</kbd><span>Close</span>
+        </footer>
+    </main>
+
+    <aside id="tip" hidden></aside>
+    <script src="app.js"></script>
+</body>
+</html>
