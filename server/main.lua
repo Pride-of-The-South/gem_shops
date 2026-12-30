@@ -419,24 +419,22 @@ RegisterNetEvent('gem_shops:requestJob', function()
     TriggerClientEvent('gem_shops:syncJob', src, getPlayerJob(src))
 end)
 
--- Open shop UI (pre-checks inventory space before opening!)
-RegisterNetEvent('gem_shops:requestOpen', function(shopId)
-    local src = source
+local function openShopForPlayer(src, shopId)
     local shop = Config.Locations[shopId]
     local ok, err = checkShopAvailability(src, shopId, shop)
     if not ok then
         TriggerClientEvent('gem_shops:openDenied', src, err)
-        return
+        return false
     end
 
     local snap = buildInventorySnapshot(src)
     if not snap then
         TriggerClientEvent('gem_shops:openDenied', src, 'Inventory is still loading — try again in a moment.')
-        return
+        return false
     end
     if not canFitAnyShopItem(snap, shop) then
         TriggerClientEvent('gem_shops:openDenied', src, 'Your inventory is full — make space before shopping.')
-        return
+        return false
     end
 
     TriggerClientEvent('gem_shops:openUi', src, {
@@ -446,6 +444,12 @@ RegisterNetEvent('gem_shops:requestOpen', function(shopId)
         items    = buildClientCatalogue(shop),
         invSpace = snap,
     })
+    return true
+end
+
+-- Open shop UI (pre-checks inventory space before opening!)
+RegisterNetEvent('gem_shops:requestOpen', function(shopId)
+    openShopForPlayer(source, shopId)
 end)
 
 -- Atomic basket checkout
@@ -577,6 +581,10 @@ GemShopsServer = {
 }
 
 -- Public server exports
+exports('OpenShopForPlayer', function(src, shopId)
+    return openShopForPlayer(src, shopId)
+end)
+
 exports('GetLocations', function()
     return Config.Locations
 end)

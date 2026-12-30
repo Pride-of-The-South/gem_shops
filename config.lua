@@ -613,9 +613,9 @@ Config.Locations = {
         ped = false, targetLabel = 'Browse Masks & Gear', products = 'masks', showBlip = true, blipSprite = 362, blipScale = 0.72, blipColor = 0,
     },
     ['blackmarket'] = {
-        label = 'Black Market', coords = vector4(-594.70, -1616.36, 33.01, 170.68),
-        ped = `a_m_y_smartcaspat_01`, scenario = 'WORLD_HUMAN_AA_SMOKE',
-        targetLabel = 'Browse Goods', products = 'blackmarket', showBlip = false,
+        label = "Lester's Black Market", coords = vector4(1275.46, -1710.62, 54.77, 305.0),
+        ped = false, externalOnly = true,
+        targetLabel = 'Talk to Lester', products = 'blackmarket', showBlip = false,
     },
 }
 

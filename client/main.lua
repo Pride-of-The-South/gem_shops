@@ -252,12 +252,14 @@ CreateThread(function()
     while true do
         local pPos = GetEntityCoords(PlayerPedId())
         for shopId, shop in pairs(Config.Locations) do
-            local sc = vector3(shop.coords.x, shop.coords.y, shop.coords.z)
-            local d = #(pPos - sc)
-            if d <= streamDist and not streamedShops[shopId] then
-                spawnShop(shopId, shop)
-            elseif d >= despawnDist and streamedShops[shopId] then
-                despawnShop(shopId)
+            if not shop.externalOnly then
+                local sc = vector3(shop.coords.x, shop.coords.y, shop.coords.z)
+                local d = #(pPos - sc)
+                if d <= streamDist and not streamedShops[shopId] then
+                    spawnShop(shopId, shop)
+                elseif d >= despawnDist and streamedShops[shopId] then
+                    despawnShop(shopId)
+                end
             end
         end
         Wait(650)
@@ -321,6 +323,7 @@ RegisterNetEvent('gem_shops:checkoutResult', function(reqId, ok, msg, cash, invS
     end
     if ok then
         PlaySoundFrontend(-1, 'PICK_UP', 'HUD_FRONTEND_DEFAULT_SOUNDSET', true)
+        TriggerEvent('gem_shops:client:purchaseComplete', openShopId)
     else
         PlaySoundFrontend(-1, 'ERROR', 'HUD_FRONTEND_DEFAULT_SOUNDSET', true)
     end
