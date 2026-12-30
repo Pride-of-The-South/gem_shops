@@ -827,21 +827,6 @@ body.clothing-mode {
     height: 1.1rem;
 }
 
-.cl-cams {
-    display: flex;
-    gap: 0.35rem;
-    padding: 0.55rem 1.05rem;
-    border-bottom: 1px solid var(--line);
-    background: #141419;
-}
-
-.cl-cams .cat-pill {
-    flex: 1;
-    padding: 0.3rem 0.35rem;
-    text-align: center;
-    font-size: 0.72rem;
-}
-
 .cl-tabs {
     display: grid;
     grid-template-columns: repeat(3, 1fr);

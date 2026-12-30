@@ -575,7 +575,6 @@
     const clSub      = document.getElementById('cl-sub');
     const clClose    = document.getElementById('cl-close');
     const clTabs     = document.getElementById('cl-tabs');
-    const clCams     = document.getElementById('cl-cams');
     const clSubcats  = document.getElementById('cl-subcats');
     const clBody     = document.getElementById('cl-body');
     const clCash     = document.getElementById('cl-cash');
@@ -586,19 +585,23 @@
     const clReset    = document.getElementById('cl-reset');
     const clBuy      = document.getElementById('cl-buy');
 
+    function emptySelection() {
+        return { top: null, shirt: null, pants: null, shoes: null, hat: null, glasses: null, watch: null, accessory: null, gloves: null };
+    }
+
     let clState = {
         open: false,
         storeId: null,
         brand: 'binco',
         brandMeta: null,
         cash: 0,
-        catalogue: { tops: [], shirts: [], pants: [], shoes: [], outfits: [], gloves: [] },
+        catalogue: { tops: [], shirts: [], pants: [], shoes: [], hats: [], glasses: [], watches: [], accessories: [], outfits: [], gloves: [] },
         owned: {},        // { [itemId]: { [texStr]: true } }
         outfits: [],      // saved outfits from SQL
         tab: 'shop',      // 'shop' | 'wardrobe' | 'outfits'
-        subcat: 'tops',   // 'outfits' | 'tops' | 'shirts' | 'pants' | 'shoes' | 'gloves'
+        subcat: 'outfits',
         cam: 'full',
-        sel: { top: null, shirt: null, pants: null, shoes: null, gloves: null },
+        sel: emptySelection(),
         busy: false,
     };
 
@@ -643,11 +646,29 @@
     }
 
     function setClothingCam(preset) {
+        if (clState.cam === preset) return;
         clState.cam = preset;
-        clCams.querySelectorAll('button').forEach((b) => {
-            b.classList.toggle('active', b.dataset.cam === preset);
-        });
         postNui('clothingCam', { preset });
+    }
+
+    function autoCamForCurrentView() {
+        if (clState.tab === 'outfits') {
+            setClothingCam('full');
+            return;
+        }
+        const map = {
+            outfits:     'full',
+            hats:        'head',
+            glasses:     'head',
+            tops:        'upper',
+            shirts:      'upper',
+            watches:     'upper',
+            accessories: 'upper',
+            gloves:      'upper',
+            pants:       'lower',
+            shoes:       'shoes',
+        };
+        setClothingCam(map[clState.subcat] || 'full');
     }
 
     function pushCuratedPreview() {
@@ -679,6 +700,10 @@
         }
         checkSlot('pants', clState.sel.pants);
         checkSlot('shoes', clState.sel.shoes);
+        checkSlot('hats', clState.sel.hat);
+        checkSlot('glasses', clState.sel.glasses);
+        checkSlot('watches', clState.sel.watch);
+        checkSlot('accessories', clState.sel.accessory);
 
         if (clState.sel.gloves) {
             const gDef = (clState.catalogue.gloves || []).find((g) => g.id === clState.sel.gloves);
@@ -742,19 +767,27 @@
         const topItem = selectedTopItem();
         const pills = clState.tab === 'shop'
             ? [
-                { id: 'outfits', label: 'Outfits', cam: 'full' },
-                { id: 'tops',    label: 'Tops',    cam: 'upper' },
-                ...(topItem && topItem.open ? [{ id: 'shirts', label: 'Layer', cam: 'upper' }] : []),
-                { id: 'pants',   label: 'Pants',   cam: 'lower' },
-                { id: 'shoes',   label: 'Shoes',   cam: 'shoes' },
-                { id: 'gloves',  label: 'Gloves',  cam: 'upper' },
+                { id: 'outfits',     label: 'Outfits'     },
+                { id: 'tops',        label: 'Tops'        },
+                ...(topItem && topItem.open ? [{ id: 'shirts', label: 'Layer' }] : []),
+                { id: 'pants',       label: 'Pants'       },
+                { id: 'shoes',       label: 'Shoes'       },
+                { id: 'hats',        label: 'Hats'        },
+                { id: 'glasses',     label: 'Glasses'     },
+                { id: 'watches',     label: 'Watches'     },
+                { id: 'accessories', label: 'Accessories' },
+                { id: 'gloves',      label: 'Gloves'      },
             ]
             : [
-                { id: 'tops',   label: 'Tops',  cam: 'upper' },
-                ...(topItem && topItem.open ? [{ id: 'shirts', label: 'Layer', cam: 'upper' }] : []),
-                { id: 'pants',  label: 'Pants', cam: 'lower' },
-                { id: 'shoes',  label: 'Shoes', cam: 'shoes' },
-                { id: 'gloves', label: 'Gloves',cam: 'upper' },
+                { id: 'tops',        label: 'Tops'        },
+                ...(topItem && topItem.open ? [{ id: 'shirts', label: 'Layer' }] : []),
+                { id: 'pants',       label: 'Pants'       },
+                { id: 'shoes',       label: 'Shoes'       },
+                { id: 'hats',        label: 'Hats'        },
+                { id: 'glasses',     label: 'Glasses'     },
+                { id: 'watches',     label: 'Watches'     },
+                { id: 'accessories', label: 'Accessories' },
+                { id: 'gloves',      label: 'Gloves'      },
             ];
 
         if (!pills.some((p) => p.id === clState.subcat)) {
@@ -768,7 +801,7 @@
             btn.textContent = p.label;
             btn.addEventListener('click', () => {
                 clState.subcat = p.id;
-                if (p.cam) setClothingCam(p.cam);
+                autoCamForCurrentView();
                 renderClothingTabs();
                 renderClothingBody();
             });
@@ -778,7 +811,7 @@
 
     function renderGarmentList(slotKey, selField, items, ownedOnly) {
         const list = ownedOnly
-            ? items.filter((it) => hasAnyOwnedTex(it.id))
+            ? items.filter((it) => hasAnyOwnedTex(it.id) || (Number(it.price) || 0) <= 0)
             : items.filter((it) => itemInBrand(it));
 
         if (list.length === 0) {
@@ -787,10 +820,19 @@
         }
 
         list.forEach((item) => {
+            const validTex = (Array.isArray(item.validTex) && item.validTex.length > 0) ? item.validTex : [0];
             const curSel = clState.sel[selField];
             const isSelected = curSel && curSel.id === item.id;
-            const activeTex = isSelected ? curSel.tex : (ownedOnly ? firstOwnedTex(item.id) : 0);
-            const owned = isOwnedTex(item.id, activeTex) || (Number(item.price) || 0) <= 0;
+
+            const ownedTexList = ownedOnly
+                ? validTex.filter((t) => isOwnedTex(item.id, t))
+                : null;
+            const texChoices = (ownedTexList && ownedTexList.length > 0) ? ownedTexList : validTex;
+
+            const defaultTex = texChoices[0] ?? 0;
+            const activeTex = isSelected ? curSel.tex : defaultTex;
+            const isFreeRemove = (Number(item.price) || 0) <= 0;
+            const owned = isFreeRemove || isOwnedTex(item.id, activeTex);
 
             const card = document.createElement('div');
             card.className = 'cl-item' + (isSelected ? ' selected' : '');
@@ -800,7 +842,7 @@
                 : item.cat;
 
             const tagClass = owned ? 'cl-tag owned' : (isSelected ? 'cl-tag price-buy' : 'cl-tag');
-            const tagText  = owned ? 'OWNED' : fmtMoney(item.price);
+            const tagText  = isFreeRemove ? 'FREE' : (owned ? 'OWNED' : fmtMoney(item.price));
 
             const head = document.createElement('div');
             head.className = 'cl-item-head';
@@ -815,12 +857,8 @@
 
             card.addEventListener('click', (ev) => {
                 if (ev.target.closest('.cl-colour-bar')) return;
-                if (isSelected) {
-                    // Clicking active card keeps it selected; use Reset to clear
-                    return;
-                }
-                const startTex = ownedOnly ? firstOwnedTex(item.id) : 0;
-                clState.sel[selField] = { id: item.id, tex: startTex };
+                if (isSelected) return;
+                clState.sel[selField] = { id: item.id, tex: defaultTex };
                 if (selField === 'top' && !item.open) {
                     clState.sel.shirt = null;
                 }
@@ -831,13 +869,9 @@
                 renderClothingSummary();
             });
 
-            if (isSelected && item.maxTex > 0) {
+            if (isSelected && texChoices.length > 1) {
                 const bar = document.createElement('div');
                 bar.className = 'cl-colour-bar';
-
-                const ownedTexList = ownedOnly
-                    ? Object.keys(clState.owned[item.id] || {}).map(Number).filter((n) => !Number.isNaN(n) && n <= item.maxTex).sort((a, b) => a - b)
-                    : null;
 
                 const lbl = document.createElement('span');
                 lbl.className = 'lbl';
@@ -848,14 +882,10 @@
                 prev.className = 'cl-step';
                 prev.textContent = '‹';
 
+                const curIdx = Math.max(0, texChoices.indexOf(activeTex));
                 const val = document.createElement('span');
                 val.className = 'cl-val';
-                if (ownedTexList && ownedTexList.length > 0) {
-                    const idx = Math.max(0, ownedTexList.indexOf(activeTex));
-                    val.textContent = `${idx + 1} / ${ownedTexList.length}`;
-                } else {
-                    val.textContent = `${activeTex + 1} / ${item.maxTex + 1}`;
-                }
+                val.textContent = `${curIdx + 1} / ${texChoices.length}`;
 
                 const next = document.createElement('button');
                 next.type = 'button';
@@ -863,13 +893,8 @@
                 next.textContent = '›';
 
                 const stepTex = (dir) => {
-                    let nextTex = activeTex;
-                    if (ownedTexList && ownedTexList.length > 0) {
-                        const idx = Math.max(0, ownedTexList.indexOf(activeTex));
-                        nextTex = ownedTexList[(idx + dir + ownedTexList.length) % ownedTexList.length];
-                    } else {
-                        nextTex = (activeTex + dir + (item.maxTex + 1)) % (item.maxTex + 1);
-                    }
+                    const idx = Math.max(0, texChoices.indexOf(activeTex));
+                    const nextTex = texChoices[(idx + dir + texChoices.length) % texChoices.length];
                     clState.sel[selField] = { id: item.id, tex: nextTex };
                     showClStatus('');
                     pushCuratedPreview();
@@ -880,10 +905,8 @@
                 prev.addEventListener('click', (e) => { e.stopPropagation(); stepTex(-1); });
                 next.addEventListener('click', (e) => { e.stopPropagation(); stepTex(1); });
 
-                if (!ownedTexList || ownedTexList.length > 1) {
-                    bar.append(lbl, prev, val, next);
-                    card.appendChild(bar);
-                }
+                bar.append(lbl, prev, val, next);
+                card.appendChild(bar);
             }
 
             clBody.appendChild(card);
@@ -1039,7 +1062,7 @@
                 postNui('outfitWear', { id: o.id }).then((res) => {
                     clState.busy = false;
                     if (res && res.ok) {
-                        clState.sel = { top: null, shirt: null, pants: null, shoes: null, gloves: null };
+                        clState.sel = emptySelection();
                         renderClothingSummary();
                     }
                     showClStatus((res && res.message) || 'Could not equip outfit.', Boolean(res && res.ok));
@@ -1085,6 +1108,14 @@
             renderGarmentList('pants', 'pants', clState.catalogue.pants || [], ownedOnly);
         } else if (clState.subcat === 'shoes') {
             renderGarmentList('shoes', 'shoes', clState.catalogue.shoes || [], ownedOnly);
+        } else if (clState.subcat === 'hats') {
+            renderGarmentList('hats', 'hat', clState.catalogue.hats || [], ownedOnly);
+        } else if (clState.subcat === 'glasses') {
+            renderGarmentList('glasses', 'glasses', clState.catalogue.glasses || [], ownedOnly);
+        } else if (clState.subcat === 'watches') {
+            renderGarmentList('watches', 'watch', clState.catalogue.watches || [], ownedOnly);
+        } else if (clState.subcat === 'accessories') {
+            renderGarmentList('accessories', 'accessory', clState.catalogue.accessories || [], ownedOnly);
         } else if (clState.subcat === 'gloves') {
             renderGlovesList(ownedOnly);
         }
@@ -1103,16 +1134,11 @@
         const btn = ev.target.closest('button[data-tab]');
         if (!btn) return;
         clState.tab = btn.dataset.tab;
-        if (clState.tab === 'shop') clState.subcat = 'tops';
+        if (clState.tab === 'shop') clState.subcat = 'outfits';
         if (clState.tab === 'wardrobe') clState.subcat = 'tops';
         renderClothingTabs();
+        autoCamForCurrentView();
         renderClothingBody();
-    });
-
-    clCams.addEventListener('click', (ev) => {
-        const btn = ev.target.closest('button[data-cam]');
-        if (!btn) return;
-        setClothingCam(btn.dataset.cam);
     });
 
     let draggingStage = false;
@@ -1135,7 +1161,7 @@
 
     clReset.addEventListener('click', () => {
         if (clState.busy) return;
-        clState.sel = { top: null, shirt: null, pants: null, shoes: null, gloves: null };
+        clState.sel = emptySelection();
         showClStatus('');
         postNui('clothingReset', {});
         renderClothingTabs();
@@ -1155,7 +1181,7 @@
             if (res && typeof res.cash === 'number') clState.cash = res.cash;
             if (res && res.owned && typeof res.owned === 'object') clState.owned = res.owned;
             if (res && res.ok) {
-                clState.sel = { top: null, shirt: null, pants: null, shoes: null, gloves: null };
+                clState.sel = emptySelection();
                 showClStatus(res.message || 'Outfit saved!', true);
             } else {
                 showClStatus((res && res.message) || 'Could not complete purchase.', false);
@@ -1269,22 +1295,20 @@
             clState.brand     = d.brand || 'binco';
             clState.brandMeta = d.brandMeta || { name: d.label || 'Clothing Store', tagline: '' };
             clState.cash      = Number(d.cash) || 0;
-            clState.catalogue = d.catalogue || { tops: [], shirts: [], pants: [], shoes: [], outfits: [], gloves: [] };
+            clState.catalogue = d.catalogue || { tops: [], shirts: [], pants: [], shoes: [], hats: [], glasses: [], watches: [], accessories: [], outfits: [], gloves: [] };
             clState.owned     = d.owned || {};
             clState.outfits   = Array.isArray(d.outfits) ? d.outfits : [];
             clState.tab       = 'shop';
             clState.subcat    = 'outfits';
             clState.cam       = 'full';
-            clState.sel       = { top: null, shirt: null, pants: null, shoes: null, gloves: null };
+            clState.sel       = emptySelection();
             clState.busy      = false;
 
             clTitle.textContent = d.label || clState.brandMeta.name || 'Clothing Store';
             clSub.textContent   = clState.brandMeta.tagline || 'Curated Clothing';
             showClStatus('');
-            clCams.querySelectorAll('button').forEach((b) => {
-                b.classList.toggle('active', b.dataset.cam === 'full');
-            });
             renderClothingTabs();
+            autoCamForCurrentView();
             renderClothingBody();
             renderClothingSummary();
             document.body.classList.add('clothing-mode');

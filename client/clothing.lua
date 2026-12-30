@@ -20,10 +20,12 @@ local pendingReqs       = {}
 
 local CAM_PRESETS = {
     full  = { dist = 2.45, zOff =  0.10, lookZ =  0.02, fov = 42.0 },
+    head  = { dist = 0.94, zOff =  0.65, lookZ =  0.62, fov = 36.0 },
     upper = { dist = 1.48, zOff =  0.42, lookZ =  0.32, fov = 40.0 },
     lower = { dist = 1.62, zOff = -0.25, lookZ = -0.35, fov = 40.0 },
     shoes = { dist = 1.32, zOff = -0.62, lookZ = -0.78, fov = 38.0 },
 }
+local curCamState = nil
 
 local function shallowCopy(t)
     local out = {}
@@ -46,8 +48,11 @@ local function refreshClothingBlips()
             SetBlipScale(blip, store.blipScale or 0.68)
             SetBlipColour(blip, store.blipColor or 47)
             SetBlipAsShortRange(blip, true)
+            -- Group map legend entries cleanly by brand (Binco, Suburban, Ponsonbys, Discount Store)
+            local brandInfo = Config.BrandMeta and Config.BrandMeta[store.brand or 'binco']
+            local blipName = (brandInfo and brandInfo.name) or 'Clothing Store'
             BeginTextCommandSetBlipName('STRING')
-            AddTextComponentSubstringPlayerName(store.label or 'Clothing Store')
+            AddTextComponentSubstringPlayerName(blipName)
             EndTextCommandSetBlipName(blip)
             clothingBlips[storeId] = blip
         end
@@ -96,12 +101,22 @@ local function destroyFittingCam()
     previewCam = nil
 end
 
-local function updateFittingCam()
+local function updateFittingCam(dt)
     if not openClothingId or not previewCam or not DoesCamExist(previewCam) then return end
     local pPos = showroomOrigin or GetEntityCoords(PlayerPedId())
-    local p = CAM_PRESETS[camPreset] or CAM_PRESETS.full
+    local target = CAM_PRESETS[camPreset] or CAM_PRESETS.full
 
-    -- Fixed predetermined showroom camera directly in front of the predetermined spot
+    if not curCamState or not dt then
+        curCamState = { dist = target.dist, zOff = target.zOff, lookZ = target.lookZ, fov = target.fov }
+    else
+        local k = math.min(1.0, dt * 8.5)
+        curCamState.dist  = curCamState.dist  + (target.dist  - curCamState.dist)  * k
+        curCamState.zOff  = curCamState.zOff  + (target.zOff  - curCamState.zOff)  * k
+        curCamState.lookZ = curCamState.lookZ + (target.lookZ - curCamState.lookZ) * k
+        curCamState.fov   = curCamState.fov   + (target.fov   - curCamState.fov)   * k
+    end
+
+    local p = curCamState
     local rad    = math.rad(baseHeading)
     local fwdX   = -math.sin(rad)
     local fwdY   =  math.cos(rad)
@@ -143,6 +158,7 @@ local function startFittingCam(showroomVec4)
 
     camYawOffset = 0.0
     camPreset = 'full'
+    curCamState = nil
 
     FreezeEntityPosition(ped, true)
     ClearPedTasksImmediately(ped)
@@ -150,16 +166,20 @@ local function startFittingCam(showroomVec4)
     showroomOrigin = GetEntityCoords(ped)
 
     previewCam = CreateCam('DEFAULT_SCRIPTED_CAMERA', true)
-    updateFittingCam()
+    updateFittingCam(nil)
     RenderScriptCams(true, false, 0, true, false)
 
     DoScreenFadeIn(180)
 
     CreateThread(function()
+        local lastT = GetGameTimer()
         while openClothingId ~= nil do
+            local now = GetGameTimer()
+            local dt = math.min(0.1, math.max(0.001, (now - lastT) * 0.001))
+            lastT = now
             DisableAllControlActions(0)
             HideHudAndRadarThisFrame()
-            updateFittingCam()
+            updateFittingCam(dt)
             Wait(0)
         end
     end)
@@ -212,13 +232,32 @@ end
 -- =============================================================================
 -- BUILD CURATED CLIENT CATALOGUE WITH REAL TEXTURE COUNTS FOR CURRENT PED
 -- =============================================================================
-local function buildClientSlotList(ped, compId, list)
-    local maxDraw = GetNumberOfPedDrawableVariations(ped, compId) - 1
+local function buildClientSlotList(ped, compId, list, isProp)
+    local maxDraw = (isProp and GetNumberOfPedPropDrawableVariations(ped, compId) or GetNumberOfPedDrawableVariations(ped, compId)) - 1
     local out = {}
     for i = 1, #(list or {}) do
         local item = list[i]
-        if item.drawable >= 0 and item.drawable <= maxDraw then
-            local texCount = math.max(1, GetNumberOfPedTextureVariations(ped, compId, item.drawable))
+        if item.drawable == -1 or (item.drawable >= 0 and item.drawable <= maxDraw) then
+            local validTex = {}
+            if item.drawable == -1 then
+                validTex = { 0 }
+            else
+                local rawMax = math.max(1, isProp and GetNumberOfPedPropTextureVariations(ped, compId, item.drawable) or GetNumberOfPedTextureVariations(ped, compId, item.drawable)) - 1
+                if type(item.textures) == 'table' and #item.textures > 0 then
+                    for ti = 1, #item.textures do
+                        local t = item.textures[ti]
+                        if t >= 0 and t <= rawMax then
+                            validTex[#validTex + 1] = t
+                        end
+                    end
+                end
+                if #validTex == 0 then
+                    for t = 0, rawMax do
+                        validTex[#validTex + 1] = t
+                    end
+                end
+            end
+
             out[#out + 1] = {
                 id       = item.id,
                 label    = item.label,
@@ -226,12 +265,10 @@ local function buildClientSlotList(ped, compId, list)
                 brands   = item.brands or {},
                 price    = item.price or 0,
                 drawable = item.drawable,
-                maxTex   = texCount - 1,
+                validTex = validTex,
                 arms     = item.arms,
-                armType  = item.armType,
                 shirt    = item.shirt,
                 open     = item.open == true,
-                formal   = item.formal == true,
             }
         end
     end
@@ -278,12 +315,16 @@ RegisterNetEvent('gem_shops:openClothingUi', function(payload)
     end
 
     local catalogue = {
-        tops    = buildClientSlotList(ped, 11, gCat.tops),
-        shirts  = buildClientSlotList(ped, 8,  gCat.shirts),
-        pants   = buildClientSlotList(ped, 4,  gCat.pants),
-        shoes   = buildClientSlotList(ped, 6,  gCat.shoes),
-        outfits = gCat.outfits or {},
-        gloves  = Config.GloveStyles or {},
+        tops        = buildClientSlotList(ped, 11, gCat.tops,        false),
+        shirts      = buildClientSlotList(ped, 8,  gCat.shirts,      false),
+        pants       = buildClientSlotList(ped, 4,  gCat.pants,       false),
+        shoes       = buildClientSlotList(ped, 6,  gCat.shoes,       false),
+        hats        = buildClientSlotList(ped, 0,  gCat.hats,        true),
+        glasses     = buildClientSlotList(ped, 1,  gCat.glasses,     true),
+        watches     = buildClientSlotList(ped, 6,  gCat.watches,     true),
+        accessories = buildClientSlotList(ped, 7,  gCat.accessories, false),
+        outfits     = gCat.outfits or {},
+        gloves      = Config.GloveStyles or {},
     }
 
     startFittingCam(payload.showroom or (Config.ClothingStores[payload.storeId] and Config.ClothingStores[payload.storeId].showroom))
@@ -417,6 +458,24 @@ RegisterNUICallback('clothingPreviewSelection', function(sel, cb)
         if sItem then
             nextLook.shoes        = sItem.drawable
             nextLook.shoesTexture = math.max(0, math.floor(tonumber(sel.shoes.tex) or 0))
+        end
+    end
+
+    local extraPreview = {
+        { selKey = 'hat',       catKey = 'hats',        field = 'hat',       texField = 'hatTexture'       },
+        { selKey = 'glasses',   catKey = 'glasses',     field = 'glasses',   texField = 'glassesTexture'   },
+        { selKey = 'watch',     catKey = 'watches',     field = 'watch',     texField = 'watchTexture'     },
+        { selKey = 'accessory', catKey = 'accessories', field = 'accessory', texField = 'accessoryTexture' },
+    }
+    for i = 1, #extraPreview do
+        local ex = extraPreview[i]
+        local entry = sel[ex.selKey]
+        if type(entry) == 'table' and type(entry.id) == 'string' then
+            local eItem = Config.FindClothingItem(gender, ex.catKey, entry.id)
+            if eItem then
+                nextLook[ex.field]    = eItem.drawable
+                nextLook[ex.texField] = eItem.drawable < 0 and 0 or math.max(0, math.floor(tonumber(entry.tex) or 0))
+            end
         end
     end
 

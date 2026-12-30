@@ -16,6 +16,10 @@ local OUTFIT_ALLOWED_KEYS = {
     pants = true, pantsTexture = true,
     shoes = true, shoesTexture = true,
     decal = true, decalTexture = true,
+    hat = true, hatTexture = true,
+    glasses = true, glassesTexture = true,
+    watch = true, watchTexture = true,
+    accessory = true, accessoryTexture = true,
 }
 
 local function loadJsonFallback()
@@ -257,7 +261,8 @@ local function cleanOutfitPatch(raw)
     for k, v in pairs(raw) do
         if OUTFIT_ALLOWED_KEYS[k] and type(v) == 'number' then
             local n = math.floor(v)
-            if n >= 0 and n <= 65535 then
+            local minN = (k == 'hat' or k == 'glasses' or k == 'watch') and -1 or 0
+            if n >= minN and n <= 65535 then
                 out[k] = n
                 count = count + 1
             end
@@ -347,8 +352,8 @@ RegisterNetEvent('gem_shops:buyCuratedClothing', function(reqId, storeId, sel)
     if type(sel.top) == 'table' and type(sel.top.id) == 'string' then
         topItem = Config.FindClothingItem(gender, 'tops', sel.top.id)
         local tex = math.max(0, math.floor(tonumber(sel.top.tex) or 0))
-        if not topItem then
-            TriggerClientEvent('gem_shops:clothingResult', src, reqId, false, 'Unknown top item.', GemShopsServer.getPlayerCash(src), nil, nil)
+        if not topItem or not Config.IsTextureAllowed(topItem, tex) then
+            TriggerClientEvent('gem_shops:clothingResult', src, reqId, false, 'Invalid top selection.', GemShopsServer.getPlayerCash(src), nil, nil)
             return
         end
         local alreadyOwned = isOwned(owned, topItem.id, tex)
@@ -434,8 +439,8 @@ RegisterNetEvent('gem_shops:buyCuratedClothing', function(reqId, storeId, sel)
     if type(sel.pants) == 'table' and type(sel.pants.id) == 'string' then
         local pItem = Config.FindClothingItem(gender, 'pants', sel.pants.id)
         local tex = math.max(0, math.floor(tonumber(sel.pants.tex) or 0))
-        if not pItem then
-            TriggerClientEvent('gem_shops:clothingResult', src, reqId, false, 'Unknown trousers item.', GemShopsServer.getPlayerCash(src), nil, nil)
+        if not pItem or not Config.IsTextureAllowed(pItem, tex) then
+            TriggerClientEvent('gem_shops:clothingResult', src, reqId, false, 'Invalid trousers selection.', GemShopsServer.getPlayerCash(src), nil, nil)
             return
         end
         local alreadyOwned = isOwned(owned, pItem.id, tex)
@@ -456,8 +461,8 @@ RegisterNetEvent('gem_shops:buyCuratedClothing', function(reqId, storeId, sel)
     if type(sel.shoes) == 'table' and type(sel.shoes.id) == 'string' then
         local sItem = Config.FindClothingItem(gender, 'shoes', sel.shoes.id)
         local tex = math.max(0, math.floor(tonumber(sel.shoes.tex) or 0))
-        if not sItem then
-            TriggerClientEvent('gem_shops:clothingResult', src, reqId, false, 'Unknown footwear item.', GemShopsServer.getPlayerCash(src), nil, nil)
+        if not sItem or not Config.IsTextureAllowed(sItem, tex) then
+            TriggerClientEvent('gem_shops:clothingResult', src, reqId, false, 'Invalid footwear selection.', GemShopsServer.getPlayerCash(src), nil, nil)
             return
         end
         local alreadyOwned = isOwned(owned, sItem.id, tex)
@@ -472,6 +477,39 @@ RegisterNetEvent('gem_shops:buyCuratedClothing', function(reqId, storeId, sel)
         patch.shoes        = sItem.drawable
         patch.shoesTexture = tex
         changed = true
+    end
+
+    -- 4. Hats, Glasses, Watches & Neck Accessories
+    local extraSlots = {
+        { selKey = 'hat',       catKey = 'hats',        field = 'hat',       texField = 'hatTexture',       label = 'hat'       },
+        { selKey = 'glasses',   catKey = 'glasses',     field = 'glasses',   texField = 'glassesTexture',   label = 'glasses'   },
+        { selKey = 'watch',     catKey = 'watches',     field = 'watch',     texField = 'watchTexture',     label = 'watch'     },
+        { selKey = 'accessory', catKey = 'accessories', field = 'accessory', texField = 'accessoryTexture', label = 'accessory' },
+    }
+    for i = 1, #extraSlots do
+        local ex = extraSlots[i]
+        local entry = sel[ex.selKey]
+        if type(entry) == 'table' and type(entry.id) == 'string' then
+            local eItem = Config.FindClothingItem(gender, ex.catKey, entry.id)
+            local tex = math.max(0, math.floor(tonumber(entry.tex) or 0))
+            if not eItem or not Config.IsTextureAllowed(eItem, tex) then
+                TriggerClientEvent('gem_shops:clothingResult', src, reqId, false, ('Invalid %s selection.'):format(ex.label), GemShopsServer.getPlayerCash(src), nil, nil)
+                return
+            end
+            local isFreeRemove = (eItem.price or 0) <= 0
+            local alreadyOwned = isFreeRemove or isOwned(owned, eItem.id, tex)
+            if not alreadyOwned and not Config.ItemHasBrand(eItem, brand) then
+                TriggerClientEvent('gem_shops:clothingResult', src, reqId, false, ('That %s is not sold at this brand store.'):format(ex.label), GemShopsServer.getPlayerCash(src), nil, nil)
+                return
+            end
+            if not alreadyOwned then
+                totalCost = totalCost + (eItem.price or 0)
+                toGrant[#toGrant + 1] = { id = eItem.id, tex = tex }
+            end
+            patch[ex.field]    = eItem.drawable
+            patch[ex.texField] = eItem.drawable < 0 and 0 or tex
+            changed = true
+        end
     end
 
     if not changed then
