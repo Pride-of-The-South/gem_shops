@@ -331,6 +331,17 @@ Config.Products = {
         { name = 'radioscanner',   price = 1400 },
         { name = 'laptop',         price = 2200 },
     },
+    ['masks'] = {
+        { name = 'mask',            price = 60  },
+        { name = 'hat',             price = 45  },
+        { name = 'glasses',         price = 55  },
+        { name = 'watch',           price = 120 },
+        { name = 'small_backpack',  price = 180 },
+        { name = 'satchel',         price = 260 },
+        { name = 'medium_backpack', price = 350 },
+        { name = 'large_backpack',  price = 520 },
+        { name = 'hiking_backpack', price = 780 },
+    },
 }
 
 -- =============================================================================
@@ -592,14 +603,58 @@ Config.Locations = {
         ped = false, targetLabel = 'Open Mechanic Supply', products = 'mechanic', requiredJob = 'mechanic', showBlip = false,
     },
 
-    -- Prison Canteen & Black Market
+    -- Prison Canteen, Vespucci Masks & Black Market
     ['prison'] = {
         label = 'Prison Canteen', coords = vector4(1777.59, 2560.52, 44.62, 187.83),
         ped = false, targetLabel = 'Open Canteen', products = 'prison', showBlip = true, blipSprite = 52, blipScale = 0.72, blipColor = 0,
+    },
+    ['vespuccimasks'] = {
+        label = 'Vespucci Movie Masks', coords = vector4(-1207.65, -1456.88, 4.38, 36.0),
+        ped = false, targetLabel = 'Browse Masks & Gear', products = 'masks', showBlip = true, blipSprite = 362, blipScale = 0.72, blipColor = 0,
     },
     ['blackmarket'] = {
         label = 'Black Market', coords = vector4(-594.70, -1616.36, 33.01, 170.68),
         ped = `a_m_y_smartcaspat_01`, scenario = 'WORLD_HUMAN_AA_SMOKE',
         targetLabel = 'Browse Goods', products = 'blackmarket', showBlip = false,
     },
+}
+
+-- =============================================================================
+-- CLOTHING STORES (ALL 14 VANILLA GTA V LOCATIONS FROM qb-clothing)
+-- =============================================================================
+-- Integrates directly with `ewe-core:UpdateAppearance` & `ewe-inventory` cash,
+-- automatically skipping fields claimed by `GlobalState.eweEquipmentFields`.
+Config.ClothingMaxDist = 12.0
+
+Config.ClothingPrices = {
+    top       = 65, -- Tops & Jackets
+    shirt     = 30, -- Undershirts
+    arms      = 20, -- Arms & Gloves
+    pants     = 55, -- Trousers / Pants
+    shoes     = 50, -- Shoes
+    decal     = 15, -- Decals & Badges
+    hat       = 35, -- Fallback if not managed by ewe-inventory
+    glasses   = 40,
+    mask      = 45,
+    ears      = 25,
+    watch     = 75,
+    bracelet  = 35,
+    accessory = 35,
+}
+
+Config.ClothingStores = {
+    ['binco_strawberry']    = { label = 'Binco (Strawberry)',          coords = vector3(   75.95, -1392.89, 29.38), showBlip = true, blipSprite = 73, blipColor = 47, blipScale = 0.68 },
+    ['binco_textile']       = { label = 'Binco (Textile City)',        coords = vector3(  425.24,  -806.01, 29.49), showBlip = true, blipSprite = 73, blipColor = 47, blipScale = 0.68 },
+    ['binco_vespucci']      = { label = 'Binco (Vespucci Canals)',     coords = vector3( -822.19, -1074.13, 11.33), showBlip = true, blipSprite = 73, blipColor = 47, blipScale = 0.68 },
+    ['suburban_hawick']     = { label = 'Suburban (Hawick Ave)',       coords = vector3(  121.76,  -224.60, 54.56), showBlip = true, blipSprite = 73, blipColor = 47, blipScale = 0.68 },
+    ['suburban_delperro']   = { label = 'Suburban (Del Perro)',        coords = vector3(-1192.94,  -772.69, 17.33), showBlip = true, blipSprite = 73, blipColor = 47, blipScale = 0.68 },
+    ['suburban_chumash']    = { label = 'Suburban (Chumash)',          coords = vector3(-3171.45,  1043.86, 20.86), showBlip = true, blipSprite = 73, blipColor = 47, blipScale = 0.68 },
+    ['suburban_harmony']    = { label = 'Suburban (Harmony)',          coords = vector3(  615.18,  2762.93, 42.09), showBlip = true, blipSprite = 73, blipColor = 47, blipScale = 0.68 },
+    ['ponsonbys_rockford']  = { label = 'Ponsonbys (Rockford Hills)',  coords = vector3( -712.22,  -155.35, 37.42), showBlip = true, blipSprite = 73, blipColor = 47, blipScale = 0.68 },
+    ['ponsonbys_burton']    = { label = 'Ponsonbys (Burton)',          coords = vector3( -162.66,  -303.40, 39.73), showBlip = true, blipSprite = 73, blipColor = 47, blipScale = 0.68 },
+    ['ponsonbys_morningwd'] = { label = 'Ponsonbys (Morningwood)',     coords = vector3(-1450.71,  -236.83, 49.81), showBlip = true, blipSprite = 73, blipColor = 47, blipScale = 0.68 },
+    ['discount_grapeseed']  = { label = 'Discount Store (Grapeseed)',  coords = vector3( 1693.32,  4823.48, 42.06), showBlip = true, blipSprite = 73, blipColor = 47, blipScale = 0.68 },
+    ['discount_paleto']     = { label = 'Discount Store (Paleto Bay)', coords = vector3(    4.25,  6512.81, 31.88), showBlip = true, blipSprite = 73, blipColor = 47, blipScale = 0.68 },
+    ['discount_senora']     = { label = 'Discount Store (Senora)',     coords = vector3( 1196.79,  2709.56, 38.22), showBlip = true, blipSprite = 73, blipColor = 47, blipScale = 0.68 },
+    ['discount_route68']    = { label = 'Discount Store (Route 68)',   coords = vector3(-1100.96,  2710.21, 19.11), showBlip = true, blipSprite = 73, blipColor = 47, blipScale = 0.68 },
 }

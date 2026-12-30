@@ -569,7 +569,161 @@ AddEventHandler('gem_robbery:storeClosed', function(storeId)
     TriggerClientEvent('gem_shops:forceCloseRobberyStore', -1, storeId)
 end)
 
+-- =============================================================================
+-- CLOTHING STORES :: SERVER-AUTHORITATIVE EWE-CORE APPEARANCE CHECKOUT
+-- =============================================================================
+local ALLOWED_CLOTHING_KEYS = {
+    top       = { prop = false },
+    shirt     = { prop = false },
+    arms      = { prop = false },
+    pants     = { prop = false },
+    shoes     = { prop = false },
+    decal     = { prop = false },
+    hat       = { prop = true  },
+    glasses   = { prop = true  },
+    mask      = { prop = false },
+    ears      = { prop = true  },
+    watch     = { prop = true  },
+    bracelet  = { prop = true  },
+    accessory = { prop = false },
+}
+
+local function checkClothingStoreAccess(src, storeId)
+    local store = Config.ClothingStores and Config.ClothingStores[storeId]
+    if not store then return nil, 'Clothing store not found.' end
+    local ped = GetPlayerPed(src)
+    if not ped or ped == 0 or not DoesEntityExist(ped) then
+        return nil, 'Player not ready.'
+    end
+    local pPos = GetEntityCoords(ped)
+    if #(pPos - store.coords) > (Config.ClothingMaxDist or 12.0) then
+        return nil, 'You are too far from the clothing store.'
+    end
+    return store, nil
+end
+
+local function getCharacterAppearance(src)
+    if GetResourceState('ewe-core') ~= 'started' then return nil end
+    local ok, char = pcall(function() return exports['ewe-core']:GetCharacter(src) end)
+    if not ok or type(char) ~= 'table' or type(char.appearance) ~= 'table' then return nil end
+    return char.appearance
+end
+
+RegisterNetEvent('gem_shops:requestOpenClothing', function(storeId)
+    local src = source
+    local store, err = checkClothingStoreAccess(src, storeId)
+    if not store then
+        TriggerClientEvent('gem_shops:openDenied', src, err)
+        return
+    end
+
+    local look = getCharacterAppearance(src)
+    if not look then
+        TriggerClientEvent('gem_shops:openDenied', src, 'Character appearance is not loaded yet.')
+        return
+    end
+
+    TriggerClientEvent('gem_shops:openClothingUi', src, {
+        storeId    = storeId,
+        label      = store.label,
+        cash       = getPlayerCash(src),
+        appearance = look,
+        prices     = Config.ClothingPrices or {},
+    })
+end)
+
+RegisterNetEvent('gem_shops:buyClothing', function(reqId, storeId, patch)
+    local src = source
+    local store, err = checkClothingStoreAccess(src, storeId)
+    if not store then
+        TriggerClientEvent('gem_shops:clothingResult', src, reqId, false, err, getPlayerCash(src), nil)
+        return
+    end
+
+    if type(patch) ~= 'table' then
+        TriggerClientEvent('gem_shops:clothingResult', src, reqId, false, 'Invalid clothing selection.', getPlayerCash(src), nil)
+        return
+    end
+
+    local curLook = getCharacterAppearance(src)
+    if not curLook then
+        TriggerClientEvent('gem_shops:clothingResult', src, reqId, false, 'Character appearance unavailable.', getPlayerCash(src), nil)
+        return
+    end
+
+    local eqBlocked = GlobalState.eweEquipmentFields or {}
+    local cleanPatch = {}
+    local changedSlots = 0
+    local totalCost = 0
+    local prices = Config.ClothingPrices or {}
+
+    for key, info in pairs(ALLOWED_CLOTHING_KEYS) do
+        if not eqBlocked[key] then
+            local texKey = key .. 'Texture'
+            local newVal = patch[key]
+            local newTex = patch[texKey]
+
+            if newVal ~= nil or newTex ~= nil then
+                local minVal = info.prop and -1 or 0
+                local curVal = tonumber(curLook[key]) or minVal
+                local curTex = tonumber(curLook[texKey]) or 0
+
+                local finalVal = (newVal ~= nil) and math.floor(tonumber(newVal) or curVal) or curVal
+                local finalTex = (newTex ~= nil) and math.floor(tonumber(newTex) or curTex) or curTex
+
+                if finalVal < minVal or finalVal > 65535 or finalTex < 0 or finalTex > 65535 then
+                    TriggerClientEvent('gem_shops:clothingResult', src, reqId, false, 'Invalid clothing style value.', getPlayerCash(src), nil)
+                    return
+                end
+                if finalVal < 0 then finalTex = 0 end
+
+                if finalVal ~= curVal or finalTex ~= curTex then
+                    cleanPatch[key]    = finalVal
+                    cleanPatch[texKey] = finalTex
+                    changedSlots = changedSlots + 1
+                    totalCost = totalCost + math.max(0, math.floor(tonumber(prices[key]) or 35))
+                end
+            end
+        end
+    end
+
+    if changedSlots == 0 then
+        TriggerClientEvent('gem_shops:clothingResult', src, reqId, false, 'No clothing changes selected.', getPlayerCash(src), curLook)
+        return
+    end
+
+    local cash = getPlayerCash(src)
+    if cash < totalCost then
+        TriggerClientEvent('gem_shops:clothingResult', src, reqId, false, ('Not enough cash (need $%d).'):format(totalCost), cash, nil)
+        return
+    end
+
+    if totalCost > 0 and not takePlayerCash(src, totalCost) then
+        TriggerClientEvent('gem_shops:clothingResult', src, reqId, false, 'Could not process cash payment.', getPlayerCash(src), nil)
+        return
+    end
+
+    local okUpd, saved = pcall(function() return exports['ewe-core']:UpdateAppearance(src, cleanPatch) end)
+    if not okUpd or saved ~= true then
+        if totalCost > 0 then
+            local inv = getInventory()
+            if inv then pcall(function() inv:AddItem(src, 'cash', totalCost) end) end
+        end
+        TriggerClientEvent('gem_shops:clothingResult', src, reqId, false, 'Could not save outfit — payment refunded.', getPlayerCash(src), nil)
+        return
+    end
+
+    local updatedLook = getCharacterAppearance(src) or curLook
+    local newCash = getPlayerCash(src)
+    local msg = ('Bought %d item%s for $%d.'):format(changedSlots, changedSlots == 1 and '' or 's', totalCost)
+    TriggerClientEvent('gem_shops:clothingResult', src, reqId, true, msg, newCash, updatedLook)
+end)
+
 -- Public server exports
 exports('GetLocations', function()
     return Config.Locations
+end)
+
+exports('GetClothingStores', function()
+    return Config.ClothingStores
 end)

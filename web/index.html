@@ -103,6 +103,57 @@
     </main>
 
     <aside id="tip" hidden></aside>
+
+    <!-- Clothing Store 3D Fitting Room Drawer (Right-docked so ped stays visible on left!) -->
+    <div id="clothing-shell" class="clothing-shell" hidden>
+        <div id="clothing-stage" class="clothing-stage" title="Drag left or right to rotate character">
+            <div class="stage-hint">Drag to rotate character</div>
+        </div>
+        <aside class="clothing-drawer">
+            <header class="cl-head">
+                <div class="mark" aria-hidden="true">
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                        <path d="M20.38 3.46 16 2a4 4 0 0 1-8 0L3.62 3.46a2 2 0 0 0-1.34 2.23l.58 3.47a1 1 0 0 0 .99.84H6v10c0 1.1.9 2 2 2h8a2 2 0 0 0 2-2V10h2.15a1 1 0 0 0 .99-.84l.58-3.47a2 2 0 0 0-1.34-2.23z"/>
+                    </svg>
+                </div>
+                <div class="head-meta">
+                    <h1 id="cl-title">Clothing Store</h1>
+                    <small id="cl-sub">Cash on hand: $0</small>
+                </div>
+                <button id="cl-close" class="cl-icon-btn" title="Close (Esc)" aria-label="Close">
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+                        <path d="M18 6 6 18"/><path d="m6 6 12 12"/>
+                    </svg>
+                </button>
+            </header>
+
+            <div class="cl-cams" id="cl-cams">
+                <button type="button" class="cat-pill active" data-cam="full">Full Body</button>
+                <button type="button" class="cat-pill" data-cam="upper">Upper</button>
+                <button type="button" class="cat-pill" data-cam="lower">Trousers</button>
+                <button type="button" class="cat-pill" data-cam="shoes">Shoes</button>
+            </div>
+
+            <div id="cl-slots" class="cl-slots"></div>
+
+            <div class="cl-footer">
+                <div class="summary-row">
+                    <span>Cash on hand</span>
+                    <strong id="cl-cash">$0</strong>
+                </div>
+                <div class="summary-row total-row" id="cl-total-row">
+                    <span id="cl-changed">0 changes</span>
+                    <strong id="cl-total">$0</strong>
+                </div>
+                <div id="cl-status" class="status-msg" hidden></div>
+                <div class="checkout-actions">
+                    <button id="cl-reset" class="btn-ghost" type="button" disabled>Reset</button>
+                    <button id="cl-buy" class="btn-primary" type="button" disabled>Buy &amp; Wear</button>
+                </div>
+            </div>
+        </aside>
+    </div>
+
     <script src="app.js"></script>
 </body>
 </html>
