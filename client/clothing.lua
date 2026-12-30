@@ -1,34 +1,19 @@
 -- =============================================================================
--- gem_shops :: Clothing Stores (3D Live Fitting Room + ewe-core Persistence)
+-- gem_shops :: Curated GTA 6-Style Clothing Fitting Room & Wardrobe (Client)
 -- =============================================================================
 
 local clothingBlips     = {}
 local streamedClothing  = {} -- [storeId] = gemId
 local openClothingId    = nil
+local openGender        = 'male'
 local origAppearance    = nil
 local previewAppearance = nil
 local previewCam        = nil
 local camPreset         = 'full'
 local camYawOffset      = 0.0
 local baseHeading       = 0.0
-local buySeq            = 0
-local pendingBuys       = {}
-
-local CLOTHING_SLOTS = {
-    { key = 'top',       label = 'Top & Jacket',     prop = false, cam = 'upper' },
-    { key = 'shirt',     label = 'Undershirt',       prop = false, cam = 'upper' },
-    { key = 'arms',      label = 'Arms & Gloves',    prop = false, cam = 'upper' },
-    { key = 'pants',     label = 'Trousers',         prop = false, cam = 'lower' },
-    { key = 'shoes',     label = 'Shoes',            prop = false, cam = 'shoes' },
-    { key = 'decal',     label = 'Decals & Badges',  prop = false, cam = 'upper' },
-    { key = 'hat',       label = 'Hat',              prop = true,  cam = 'upper' },
-    { key = 'glasses',   label = 'Glasses',          prop = true,  cam = 'upper' },
-    { key = 'mask',      label = 'Mask',             prop = false, cam = 'upper' },
-    { key = 'ears',      label = 'Earrings',         prop = true,  cam = 'upper' },
-    { key = 'watch',     label = 'Watch',            prop = true,  cam = 'upper' },
-    { key = 'bracelet',  label = 'Bracelet',         prop = true,  cam = 'upper' },
-    { key = 'accessory', label = 'Neck Accessory',   prop = false, cam = 'upper' },
-}
+local reqSeq            = 0
+local pendingReqs       = {}
 
 local CAM_PRESETS = {
     full  = { dist = 2.45, zOff =  0.10, lookZ =  0.02, fov = 42.0 },
@@ -77,13 +62,15 @@ end
 local function spawnClothingStore(storeId, store)
     if GetResourceState('gem_interaction') ~= 'started' then return end
     local c = store.coords
+    local brandInfo = Config.BrandMeta and Config.BrandMeta[store.brand or 'binco']
+    local promptLabel = brandInfo and ('Browse ' .. brandInfo.name) or 'Browse Clothing'
     streamedClothing[storeId] = exports.gem_interaction:AddPoint({
         coords       = vector3(c.x, c.y, c.z + 0.12),
         viewDist     = 5.5,
         interactDist = 2.8,
         priority     = 3,
         requireLos   = false,
-        label        = 'Browse Clothing',
+        label        = promptLabel,
         canInteract  = function()
             if openClothingId ~= nil or IsNuiFocused() then return false end
             local ped = PlayerPedId()
@@ -112,14 +99,13 @@ local function updateFittingCam()
     local pPos = GetEntityCoords(ped)
     local p = CAM_PRESETS[camPreset] or CAM_PRESETS.full
 
-    -- Place camera slightly offset to the right so the ped sits cleanly in the left 65% viewport
     local rad = math.rad(baseHeading)
     local fwdX = -math.sin(rad)
     local fwdY =  math.cos(rad)
     local rightX =  math.cos(rad)
     local rightY =  math.sin(rad)
 
-    local shiftRight = 0.42 * (p.dist / 2.45)
+    local shiftRight = 0.44 * (p.dist / 2.45)
     local camX = pPos.x + (fwdX * p.dist) + (rightX * shiftRight)
     local camY = pPos.y + (fwdY * p.dist) + (rightY * shiftRight)
     local camZ = pPos.z + p.zOff
@@ -178,82 +164,128 @@ local function closeClothingUi(revertToSaved)
 end
 
 -- =============================================================================
--- OPEN FITTING ROOM & LIVE PREVIEW
+-- BUILD CURATED CLIENT CATALOGUE WITH REAL TEXTURE COUNTS FOR CURRENT PED
+-- =============================================================================
+local function buildClientSlotList(ped, compId, list)
+    local maxDraw = GetNumberOfPedDrawableVariations(ped, compId) - 1
+    local out = {}
+    for i = 1, #(list or {}) do
+        local item = list[i]
+        if item.drawable >= 0 and item.drawable <= maxDraw then
+            local texCount = math.max(1, GetNumberOfPedTextureVariations(ped, compId, item.drawable))
+            out[#out + 1] = {
+                id       = item.id,
+                label    = item.label,
+                cat      = item.cat or 'General',
+                brands   = item.brands or {},
+                price    = item.price or 0,
+                drawable = item.drawable,
+                maxTex   = texCount - 1,
+                arms     = item.arms,
+                armType  = item.armType,
+                shirt    = item.shirt,
+                open     = item.open == true,
+                formal   = item.formal == true,
+            }
+        end
+    end
+    return out
+end
+
+local function applyPreviewPatch(patch)
+    if not previewAppearance or type(patch) ~= 'table' then return end
+    local prev = shallowCopy(previewAppearance)
+    for k, v in pairs(patch) do
+        previewAppearance[k] = v
+    end
+    if GetResourceState('ewe-core') == 'started' then
+        pcall(function() exports['ewe-core']:ApplyAppearance(PlayerPedId(), previewAppearance, prev) end)
+    end
+end
+
+-- =============================================================================
+-- SERVER EVENTS
 -- =============================================================================
 RegisterNetEvent('gem_shops:openClothingUi', function(payload)
     if type(payload) ~= 'table' or not payload.storeId or type(payload.appearance) ~= 'table' then return end
     local ped = PlayerPedId()
     if IsPedInAnyVehicle(ped, false) or IsEntityDead(ped) then return end
 
-    local opts = nil
-    if GetResourceState('ewe-core') == 'started' then
-        local ok, res = pcall(function() return exports['ewe-core']:GetAppearanceOptions(ped) end)
-        if ok and type(res) == 'table' then opts = res end
-    end
-    local texturesMap = (opts and opts.textures) or {}
-    local eqBlocked = GlobalState.eweEquipmentFields or {}
-    local prices = payload.prices or Config.ClothingPrices or {}
-
-    local slots = {}
-    for i = 1, #CLOTHING_SLOTS do
-        local s = CLOTHING_SLOTS[i]
-        if not eqBlocked[s.key] then
-            local texCounts = texturesMap[s.key]
-            local maxStyle = (type(texCounts) == 'table' and #texCounts > 0) and (#texCounts - 1) or 0
-            local minStyle = s.prop and -1 or 0
-            if maxStyle >= 0 then
-                local curVal = tonumber(payload.appearance[s.key])
-                if curVal == nil then curVal = minStyle end
-                local curTex = tonumber(payload.appearance[s.key .. 'Texture']) or 0
-                slots[#slots + 1] = {
-                    key       = s.key,
-                    label     = s.label,
-                    prop      = s.prop,
-                    cam       = s.cam,
-                    price     = math.max(0, math.floor(tonumber(prices[s.key]) or 35)),
-                    minStyle  = minStyle,
-                    maxStyle  = maxStyle,
-                    texCounts = texCounts or {},
-                    origVal   = curVal,
-                    origTex   = curTex,
-                    val       = curVal,
-                    tex       = curTex,
-                }
-            end
-        end
-    end
+    local gender = (payload.gender == 'female') and 'female' or 'male'
+    local gCat = Config.ClothingCatalogue and Config.ClothingCatalogue[gender]
+    if not gCat then return end
 
     openClothingId    = payload.storeId
+    openGender        = gender
     origAppearance    = shallowCopy(payload.appearance)
     previewAppearance = shallowCopy(payload.appearance)
 
-    local accent = '#795cf5'
-    if GetResourceState('ewe-ui') == 'started' then
+    local brand = payload.brand or 'binco'
+    local brandMeta = payload.brandMeta or (Config.BrandMeta and Config.BrandMeta[brand]) or { name = payload.label, tagline = 'Clothing Store' }
+
+    local accent = brandMeta.accent or '#795cf5'
+    if not brandMeta.accent and GetResourceState('ewe-ui') == 'started' then
         pcall(function()
             local c = exports['ewe-ui']:GetPrimaryColour()
             if type(c) == 'string' and c ~= '' then accent = c end
         end)
     end
 
+    local catalogue = {
+        tops    = buildClientSlotList(ped, 11, gCat.tops),
+        shirts  = buildClientSlotList(ped, 8,  gCat.shirts),
+        pants   = buildClientSlotList(ped, 4,  gCat.pants),
+        shoes   = buildClientSlotList(ped, 6,  gCat.shoes),
+        outfits = gCat.outfits or {},
+        gloves  = Config.GloveStyles or {},
+    }
+
     startFittingCam()
     SetNuiFocus(true, true)
     SendNUIMessage({
-        action  = 'openClothing',
-        accent  = accent,
-        storeId = payload.storeId,
-        label   = payload.label or 'Clothing Store',
-        cash    = payload.cash or 0,
-        slots   = slots,
+        action     = 'openClothing',
+        accent     = accent,
+        storeId    = payload.storeId,
+        label      = payload.label or 'Clothing Store',
+        brand      = brand,
+        brandMeta  = brandMeta,
+        gender     = gender,
+        cash       = payload.cash or 0,
+        appearance = payload.appearance,
+        catalogue  = catalogue,
+        owned      = payload.owned or {},
+        outfits    = payload.outfits or {},
     })
 end)
 
-RegisterNetEvent('gem_shops:clothingResult', function(reqId, ok, msg, cash, appearance)
-    local p = pendingBuys[reqId]
+RegisterNetEvent('gem_shops:clothingResult', function(reqId, ok, msg, cash, appearance, owned)
+    local p = pendingReqs[reqId]
     if p then
         p.done       = true
         p.ok         = (ok == true)
         p.msg        = msg
         p.cash       = cash
+        p.appearance = appearance
+        p.owned      = owned
+    end
+    if ok then
+        if type(appearance) == 'table' then
+            origAppearance    = shallowCopy(appearance)
+            previewAppearance = shallowCopy(appearance)
+        end
+        PlaySoundFrontend(-1, 'PICK_UP', 'HUD_FRONTEND_DEFAULT_SOUNDSET', true)
+    else
+        PlaySoundFrontend(-1, 'ERROR', 'HUD_FRONTEND_DEFAULT_SOUNDSET', true)
+    end
+end)
+
+RegisterNetEvent('gem_shops:outfitResult', function(reqId, ok, msg, outfits, appearance)
+    local p = pendingReqs[reqId]
+    if p then
+        p.done       = true
+        p.ok         = (ok == true)
+        p.msg        = msg
+        p.outfits    = outfits
         p.appearance = appearance
     end
     if ok then
@@ -267,22 +299,95 @@ RegisterNetEvent('gem_shops:clothingResult', function(reqId, ok, msg, cash, appe
     end
 end)
 
-RegisterNUICallback('clothingPreview', function(data, cb)
-    if not openClothingId or not previewAppearance or type(data) ~= 'table' or type(data.key) ~= 'string' then
+-- =============================================================================
+-- NUI CALLBACKS
+-- =============================================================================
+RegisterNUICallback('clothingPreviewSelection', function(sel, cb)
+    if not openClothingId or not origAppearance or type(sel) ~= 'table' then
         cb({ ok = false })
         return
     end
-    local prev = shallowCopy(previewAppearance)
-    local key = data.key
-    if data.val ~= nil then
-        previewAppearance[key] = math.floor(tonumber(data.val) or 0)
+
+    -- Start from origAppearance and layer the player's current curated selections cleanly
+    local nextLook = shallowCopy(origAppearance)
+    local gender = openGender
+
+    local topItem = nil
+    if type(sel.top) == 'table' and type(sel.top.id) == 'string' then
+        topItem = Config.FindClothingItem(gender, 'tops', sel.top.id)
+        if topItem then
+            local tex = math.max(0, math.floor(tonumber(sel.top.tex) or 0))
+            local armsDr, armsTx = Config.ResolveArmsForTop(gender, topItem, sel.gloves or 'none')
+            nextLook.top          = topItem.drawable
+            nextLook.topTexture   = tex
+            nextLook.arms         = armsDr
+            nextLook.armsTexture  = armsTx
+            nextLook.decal        = 0
+            nextLook.decalTexture = 0
+
+            if topItem.open then
+                local appliedShirt = false
+                if type(sel.shirt) == 'table' and type(sel.shirt.id) == 'string' then
+                    local sItem = Config.FindClothingItem(gender, 'shirts', sel.shirt.id)
+                    if sItem then
+                        nextLook.shirt        = sItem.drawable
+                        nextLook.shirtTexture = math.max(0, math.floor(tonumber(sel.shirt.tex) or 0))
+                        appliedShirt = true
+                    end
+                end
+                if not appliedShirt then
+                    nextLook.shirt        = topItem.shirt or Config.BlankUndershirt[gender]
+                    nextLook.shirtTexture = 0
+                end
+            else
+                nextLook.shirt        = topItem.shirt or Config.BlankUndershirt[gender]
+                nextLook.shirtTexture = 0
+            end
+        end
+    elseif type(sel.gloves) == 'string' and sel.gloves ~= '' then
+        local gCat = Config.ClothingCatalogue[gender]
+        local curTop = nil
+        for i = 1, #(gCat and gCat.tops or {}) do
+            if gCat.tops[i].drawable == origAppearance.top then
+                curTop = gCat.tops[i]
+                break
+            end
+        end
+        local armsDr, armsTx = Config.ResolveArmsForTop(gender, curTop, sel.gloves)
+        nextLook.arms        = armsDr
+        nextLook.armsTexture = armsTx
     end
-    if data.tex ~= nil then
-        previewAppearance[key .. 'Texture'] = math.max(0, math.floor(tonumber(data.tex) or 0))
+
+    if type(sel.pants) == 'table' and type(sel.pants.id) == 'string' then
+        local pItem = Config.FindClothingItem(gender, 'pants', sel.pants.id)
+        if pItem then
+            nextLook.pants        = pItem.drawable
+            nextLook.pantsTexture = math.max(0, math.floor(tonumber(sel.pants.tex) or 0))
+        end
     end
-    if GetResourceState('ewe-core') == 'started' then
-        pcall(function() exports['ewe-core']:ApplyAppearance(PlayerPedId(), previewAppearance, prev) end)
+
+    if type(sel.shoes) == 'table' and type(sel.shoes.id) == 'string' then
+        local sItem = Config.FindClothingItem(gender, 'shoes', sel.shoes.id)
+        if sItem then
+            nextLook.shoes        = sItem.drawable
+            nextLook.shoesTexture = math.max(0, math.floor(tonumber(sel.shoes.tex) or 0))
+        end
     end
+
+    applyPreviewPatch(nextLook)
+    cb({ ok = true })
+end)
+
+RegisterNUICallback('clothingPreviewOutfitPatch', function(data, cb)
+    if not openClothingId or not origAppearance or type(data) ~= 'table' or type(data.appearance) ~= 'table' then
+        cb({ ok = false })
+        return
+    end
+    local nextLook = shallowCopy(origAppearance)
+    for k, v in pairs(data.appearance) do
+        if type(v) == 'number' then nextLook[k] = math.floor(v) end
+    end
+    applyPreviewPatch(nextLook)
     cb({ ok = true })
 end)
 
@@ -320,31 +425,61 @@ RegisterNUICallback('clothingClose', function(_, cb)
     cb({ ok = true })
 end)
 
-RegisterNUICallback('clothingBuy', function(data, cb)
-    if not openClothingId or type(data) ~= 'table' or type(data.patch) ~= 'table' then
-        cb({ ok = false, message = 'Invalid clothing selection.' })
-        return
-    end
-    buySeq = buySeq + 1
-    local reqId = buySeq
-    local p = { done = false, ok = false, msg = 'Timed out.', cash = nil, appearance = nil }
-    pendingBuys[reqId] = p
+local function awaitServerRequest(eventName, args, cb)
+    reqSeq = reqSeq + 1
+    local reqId = reqSeq
+    local p = { done = false, ok = false, msg = 'Timed out.' }
+    pendingReqs[reqId] = p
 
-    TriggerServerEvent('gem_shops:buyClothing', reqId, openClothingId, data.patch)
+    TriggerServerEvent(eventName, reqId, openClothingId, table.unpack(args))
 
     CreateThread(function()
         local cap = GetGameTimer() + 4500
         while not p.done and GetGameTimer() < cap do
             Wait(15)
         end
-        pendingBuys[reqId] = nil
+        pendingReqs[reqId] = nil
         cb({
             ok         = p.ok,
             message    = p.msg,
             cash       = p.cash,
             appearance = p.appearance,
+            owned      = p.owned,
+            outfits    = p.outfits,
         })
     end)
+end
+
+RegisterNUICallback('clothingBuyCurated', function(data, cb)
+    if not openClothingId or type(data) ~= 'table' then
+        cb({ ok = false, message = 'Invalid selection.' })
+        return
+    end
+    awaitServerRequest('gem_shops:buyCuratedClothing', { data.selection or {} }, cb)
+end)
+
+RegisterNUICallback('outfitSave', function(data, cb)
+    if not openClothingId or type(data) ~= 'table' then
+        cb({ ok = false, message = 'Invalid outfit name.' })
+        return
+    end
+    awaitServerRequest('gem_shops:saveOutfit', { data.name or '' }, cb)
+end)
+
+RegisterNUICallback('outfitWear', function(data, cb)
+    if not openClothingId or type(data) ~= 'table' then
+        cb({ ok = false, message = 'Invalid outfit.' })
+        return
+    end
+    awaitServerRequest('gem_shops:wearOutfit', { data.id }, cb)
+end)
+
+RegisterNUICallback('outfitDelete', function(data, cb)
+    if not openClothingId or type(data) ~= 'table' then
+        cb({ ok = false, message = 'Invalid outfit.' })
+        return
+    end
+    awaitServerRequest('gem_shops:deleteOutfit', { data.id }, cb)
 end)
 
 -- Low-resmon proximity streaming for all 14 clothing stores

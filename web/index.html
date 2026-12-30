@@ -104,10 +104,10 @@
 
     <aside id="tip" hidden></aside>
 
-    <!-- Clothing Store 3D Fitting Room Drawer (Right-docked so ped stays visible on left!) -->
+    <!-- Curated GTA 6-Style Clothing Store & Wardrobe Drawer -->
     <div id="clothing-shell" class="clothing-shell" hidden>
         <div id="clothing-stage" class="clothing-stage" title="Drag left or right to rotate character">
-            <div class="stage-hint">Drag to rotate character</div>
+            <div class="stage-hint">Drag to rotate character • Esc to exit</div>
         </div>
         <aside class="clothing-drawer">
             <header class="cl-head">
@@ -117,8 +117,8 @@
                     </svg>
                 </div>
                 <div class="head-meta">
-                    <h1 id="cl-title">Clothing Store</h1>
-                    <small id="cl-sub">Cash on hand: $0</small>
+                    <h1 id="cl-title">Suburban</h1>
+                    <small id="cl-sub">Streetwear &amp; Outerwear</small>
                 </div>
                 <button id="cl-close" class="cl-icon-btn" title="Close (Esc)" aria-label="Close">
                     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
@@ -127,22 +127,35 @@
                 </button>
             </header>
 
+            <!-- Primary Mode Tabs: Store / Owned Wardrobe / Saved Outfits -->
+            <nav class="cl-tabs" id="cl-tabs">
+                <button type="button" class="cl-tab active" data-tab="shop">Store</button>
+                <button type="button" class="cl-tab" data-tab="wardrobe">Wardrobe</button>
+                <button type="button" class="cl-tab" data-tab="outfits">Outfits</button>
+            </nav>
+
+            <!-- Camera Focus Presets -->
             <div class="cl-cams" id="cl-cams">
-                <button type="button" class="cat-pill active" data-cam="full">Full Body</button>
+                <button type="button" class="cat-pill active" data-cam="full">Full</button>
                 <button type="button" class="cat-pill" data-cam="upper">Upper</button>
-                <button type="button" class="cat-pill" data-cam="lower">Trousers</button>
+                <button type="button" class="cat-pill" data-cam="lower">Pants</button>
                 <button type="button" class="cat-pill" data-cam="shoes">Shoes</button>
             </div>
 
-            <div id="cl-slots" class="cl-slots"></div>
+            <!-- Sub-Category Pills (for Store / Wardrobe tabs) -->
+            <div class="cl-subcats" id="cl-subcats"></div>
 
+            <!-- Main Scrollable Content Area -->
+            <div id="cl-body" class="cl-slots"></div>
+
+            <!-- Checkout & Save Footer -->
             <div class="cl-footer">
                 <div class="summary-row">
                     <span>Cash on hand</span>
                     <strong id="cl-cash">$0</strong>
                 </div>
                 <div class="summary-row total-row" id="cl-total-row">
-                    <span id="cl-changed">0 changes</span>
+                    <span id="cl-changed">No changes selected</span>
                     <strong id="cl-total">$0</strong>
                 </div>
                 <div id="cl-status" class="status-msg" hidden></div>

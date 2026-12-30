@@ -24,10 +24,12 @@ dependencies {
 
 shared_scripts {
     'config.lua',
+    'clothing_catalogue.lua',
 }
 
 server_scripts {
     'server/main.lua',
+    'server/clothing.lua',
 }
 
 client_scripts {

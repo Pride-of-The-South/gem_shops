@@ -567,15 +567,17 @@
     }
 
     // =========================================================================
-    // CLOTHING STORE 3D FITTING ROOM UI
+    // CURATED GTA 6-STYLE CLOTHING STORE, OWNED WARDROBE & SAVED OUTFITS UI
     // =========================================================================
     const clShell    = document.getElementById('clothing-shell');
     const clStage    = document.getElementById('clothing-stage');
     const clTitle    = document.getElementById('cl-title');
     const clSub      = document.getElementById('cl-sub');
     const clClose    = document.getElementById('cl-close');
+    const clTabs     = document.getElementById('cl-tabs');
     const clCams     = document.getElementById('cl-cams');
-    const clSlotsEl  = document.getElementById('cl-slots');
+    const clSubcats  = document.getElementById('cl-subcats');
+    const clBody     = document.getElementById('cl-body');
     const clCash     = document.getElementById('cl-cash');
     const clChanged  = document.getElementById('cl-changed');
     const clTotal    = document.getElementById('cl-total');
@@ -587,9 +589,16 @@
     let clState = {
         open: false,
         storeId: null,
+        brand: 'binco',
+        brandMeta: null,
         cash: 0,
-        slots: [],
+        catalogue: { tops: [], shirts: [], pants: [], shoes: [], outfits: [], gloves: [] },
+        owned: {},        // { [itemId]: { [texStr]: true } }
+        outfits: [],      // saved outfits from SQL
+        tab: 'shop',      // 'shop' | 'wardrobe' | 'outfits'
+        subcat: 'tops',   // 'outfits' | 'tops' | 'shirts' | 'pants' | 'shoes' | 'gloves'
         cam: 'full',
+        sel: { top: null, shirt: null, pants: null, shoes: null, gloves: null },
         busy: false,
     };
 
@@ -603,38 +612,34 @@
         clStatus.className = 'status-msg ' + (ok ? 'ok' : 'err');
     }
 
-    function maxTexForSlot(slot, styleVal) {
-        if (styleVal < 0) return 0;
-        const arr = slot.texCounts;
-        if (!Array.isArray(arr) || styleVal >= arr.length) return 0;
-        return Math.max(0, (Number(arr[styleVal]) || 1) - 1);
+    function isOwnedTex(itemId, tex) {
+        const m = clState.owned && clState.owned[itemId];
+        return Boolean(m && m[String(Math.max(0, Number(tex) || 0))]);
     }
 
-    function isSlotChanged(slot) {
-        return slot.val !== slot.origVal || slot.tex !== slot.origTex;
+    function hasAnyOwnedTex(itemId) {
+        const m = clState.owned && clState.owned[itemId];
+        return Boolean(m && Object.keys(m).length > 0);
     }
 
-    function renderClothingSummary() {
-        let count = 0;
-        let total = 0;
-        for (const s of clState.slots) {
-            if (isSlotChanged(s)) {
-                count += 1;
-                total += Number(s.price) || 0;
-            }
-        }
-        clCash.textContent = fmtMoney(clState.cash);
-        clSub.textContent = `Cash on hand: ${fmtMoney(clState.cash)}`;
-        clChanged.textContent = `${count} change${count === 1 ? '' : 's'}`;
-        clTotal.textContent = fmtMoney(total);
+    function firstOwnedTex(itemId) {
+        const m = clState.owned && clState.owned[itemId];
+        if (!m) return 0;
+        const keys = Object.keys(m).map(Number).filter((n) => !Number.isNaN(n)).sort((a, b) => a - b);
+        return keys.length > 0 ? keys[0] : 0;
+    }
 
-        const over = total > clState.cash;
-        clTotalRow.classList.toggle('over', over);
-        clReset.disabled = count === 0 || clState.busy;
-        clBuy.disabled   = count === 0 || over || clState.busy;
-        clBuy.textContent = over
-            ? `Need ${fmtMoney(total - clState.cash)} more`
-            : (count > 0 ? `Buy & Wear (${fmtMoney(total)})` : 'Buy & Wear');
+    function findCatItem(slot, id) {
+        const arr = (clState.catalogue && clState.catalogue[slot]) || [];
+        return arr.find((x) => x.id === id) || null;
+    }
+
+    function itemInBrand(item) {
+        return Array.isArray(item.brands) && item.brands.includes(clState.brand);
+    }
+
+    function selectedTopItem() {
+        return clState.sel.top ? findCatItem('tops', clState.sel.top.id) : null;
     }
 
     function setClothingCam(preset) {
@@ -645,129 +650,444 @@
         postNui('clothingCam', { preset });
     }
 
-    function updateSlotValue(slot, newVal, newTex, ui) {
-        const clampedVal = Math.max(slot.minStyle, Math.min(slot.maxStyle, newVal));
-        const maxT = maxTexForSlot(slot, clampedVal);
-        const clampedTex = clampedVal < 0 ? 0 : Math.max(0, Math.min(maxT, newTex));
-        slot.val = clampedVal;
-        slot.tex = clampedTex;
-        showClStatus('');
-        postNui('clothingPreview', { key: slot.key, val: slot.val, tex: slot.tex });
-        if (ui) {
-            ui.card.classList.toggle('changed', isSlotChanged(slot));
-            ui.sRange.value = String(slot.val);
-            ui.sVal.textContent = `${slot.val} / ${slot.maxStyle}`;
-            ui.tRange.max = String(maxT);
-            ui.tRange.value = String(slot.tex);
-            ui.tRange.disabled = maxT <= 0;
-            ui.tPrev.disabled = maxT <= 0;
-            ui.tNext.disabled = maxT <= 0;
-            ui.tVal.textContent = `${slot.tex} / ${maxT}`;
-        } else {
-            renderClothingSlots();
-        }
-        renderClothingSummary();
+    function pushCuratedPreview() {
+        postNui('clothingPreviewSelection', clState.sel);
     }
 
-    function renderClothingSlots() {
-        clSlotsEl.innerHTML = '';
-        clState.slots.forEach((slot) => {
-            const changed = isSlotChanged(slot);
-            const maxT = maxTexForSlot(slot, slot.val);
+    function computeClothingTotals() {
+        let newCount = 0;
+        let ownedCount = 0;
+        let total = 0;
+
+        const checkSlot = (slotKey, selObj) => {
+            if (!selObj || !selObj.id) return;
+            const item = findCatItem(slotKey, selObj.id);
+            if (!item) return;
+            const owned = isOwnedTex(item.id, selObj.tex) || (Number(item.price) || 0) <= 0;
+            if (owned) {
+                ownedCount += 1;
+            } else {
+                newCount += 1;
+                total += Number(item.price) || 0;
+            }
+        };
+
+        checkSlot('tops', clState.sel.top);
+        const topItem = selectedTopItem();
+        if (topItem && topItem.open) {
+            checkSlot('shirts', clState.sel.shirt);
+        }
+        checkSlot('pants', clState.sel.pants);
+        checkSlot('shoes', clState.sel.shoes);
+
+        if (clState.sel.gloves) {
+            const gDef = (clState.catalogue.gloves || []).find((g) => g.id === clState.sel.gloves);
+            if (gDef) {
+                if (gDef.id === 'none' || isOwnedTex('glove_' + gDef.id, 0)) {
+                    ownedCount += 1;
+                } else {
+                    newCount += 1;
+                    total += Number(gDef.price) || 0;
+                }
+            }
+        }
+
+        return { newCount, ownedCount, total, any: (newCount + ownedCount) > 0 };
+    }
+
+    function renderClothingSummary() {
+        const { newCount, ownedCount, total, any } = computeClothingTotals();
+        clCash.textContent = fmtMoney(clState.cash);
+
+        if (!any) {
+            clChanged.textContent = 'No changes selected';
+        } else if (newCount > 0 && ownedCount > 0) {
+            clChanged.textContent = `${newCount} new • ${ownedCount} owned`;
+        } else if (newCount > 0) {
+            clChanged.textContent = `${newCount} new item${newCount === 1 ? '' : 's'}`;
+        } else {
+            clChanged.textContent = `${ownedCount} owned item${ownedCount === 1 ? '' : 's'} (Free)`;
+        }
+
+        clTotal.textContent = total > 0 ? fmtMoney(total) : 'Free';
+        const over = total > clState.cash;
+        clTotalRow.classList.toggle('over', over);
+        clReset.disabled = !any || clState.busy;
+        clBuy.disabled   = !any || over || clState.busy;
+
+        if (over) {
+            clBuy.textContent = `Need ${fmtMoney(total - clState.cash)} more`;
+        } else if (!any) {
+            clBuy.textContent = 'Select Clothing';
+        } else if (total > 0) {
+            clBuy.textContent = `Buy & Wear (${fmtMoney(total)})`;
+        } else {
+            clBuy.textContent = 'Wear Outfit (Free)';
+        }
+    }
+
+    function renderClothingTabs() {
+        clTabs.querySelectorAll('button').forEach((b) => {
+            b.classList.toggle('active', b.dataset.tab === clState.tab);
+        });
+
+        if (clState.tab === 'outfits') {
+            clSubcats.hidden = true;
+            return;
+        }
+
+        clSubcats.hidden = false;
+        clSubcats.innerHTML = '';
+
+        const topItem = selectedTopItem();
+        const pills = clState.tab === 'shop'
+            ? [
+                { id: 'outfits', label: 'Outfits', cam: 'full' },
+                { id: 'tops',    label: 'Tops',    cam: 'upper' },
+                ...(topItem && topItem.open ? [{ id: 'shirts', label: 'Layer', cam: 'upper' }] : []),
+                { id: 'pants',   label: 'Pants',   cam: 'lower' },
+                { id: 'shoes',   label: 'Shoes',   cam: 'shoes' },
+                { id: 'gloves',  label: 'Gloves',  cam: 'upper' },
+            ]
+            : [
+                { id: 'tops',   label: 'Tops',  cam: 'upper' },
+                ...(topItem && topItem.open ? [{ id: 'shirts', label: 'Layer', cam: 'upper' }] : []),
+                { id: 'pants',  label: 'Pants', cam: 'lower' },
+                { id: 'shoes',  label: 'Shoes', cam: 'shoes' },
+                { id: 'gloves', label: 'Gloves',cam: 'upper' },
+            ];
+
+        if (!pills.some((p) => p.id === clState.subcat)) {
+            clState.subcat = pills[0].id;
+        }
+
+        pills.forEach((p) => {
+            const btn = document.createElement('button');
+            btn.type = 'button';
+            btn.className = 'cat-pill' + (clState.subcat === p.id ? ' active' : '');
+            btn.textContent = p.label;
+            btn.addEventListener('click', () => {
+                clState.subcat = p.id;
+                if (p.cam) setClothingCam(p.cam);
+                renderClothingTabs();
+                renderClothingBody();
+            });
+            clSubcats.appendChild(btn);
+        });
+    }
+
+    function renderGarmentList(slotKey, selField, items, ownedOnly) {
+        const list = ownedOnly
+            ? items.filter((it) => hasAnyOwnedTex(it.id))
+            : items.filter((it) => itemInBrand(it));
+
+        if (list.length === 0) {
+            clBody.innerHTML = `<div class="empty-note">${ownedOnly ? 'No owned items in this category yet. Buy garments from any store to unlock them permanently!' : 'No items in this category at this store.'}</div>`;
+            return;
+        }
+
+        list.forEach((item) => {
+            const curSel = clState.sel[selField];
+            const isSelected = curSel && curSel.id === item.id;
+            const activeTex = isSelected ? curSel.tex : (ownedOnly ? firstOwnedTex(item.id) : 0);
+            const owned = isOwnedTex(item.id, activeTex) || (Number(item.price) || 0) <= 0;
 
             const card = document.createElement('div');
-            card.className = 'cl-card' + (changed ? ' changed' : '');
+            card.className = 'cl-item' + (isSelected ? ' selected' : '');
+
+            const subMeta = item.open
+                ? `${item.cat} • Open (supports layer)`
+                : item.cat;
+
+            const tagClass = owned ? 'cl-tag owned' : (isSelected ? 'cl-tag price-buy' : 'cl-tag');
+            const tagText  = owned ? 'OWNED' : fmtMoney(item.price);
 
             const head = document.createElement('div');
-            head.className = 'cl-card-head';
-            head.innerHTML = `<strong>${slot.label}</strong><span class="cl-price">${fmtMoney(slot.price)}</span>`;
+            head.className = 'cl-item-head';
+            head.innerHTML = `
+                <div class="cl-item-title">
+                    <strong>${item.label}</strong>
+                    <small>${subMeta}</small>
+                </div>
+                <span class="${tagClass}">${tagText}</span>
+            `;
             card.appendChild(head);
 
-            // Style row
-            const sRow = document.createElement('div');
-            sRow.className = 'cl-row';
-            const sLbl = document.createElement('label');
-            sLbl.textContent = 'Style';
-            const sPrev = document.createElement('button');
-            sPrev.type = 'button';
-            sPrev.className = 'cl-step';
-            sPrev.textContent = '‹';
-            const sRange = document.createElement('input');
-            sRange.type = 'range';
-            sRange.className = 'cl-range';
-            sRange.min = String(slot.minStyle);
-            sRange.max = String(slot.maxStyle);
-            sRange.value = String(slot.val);
-            const sNext = document.createElement('button');
-            sNext.type = 'button';
-            sNext.className = 'cl-step';
-            sNext.textContent = '›';
-            const sVal = document.createElement('span');
-            sVal.className = 'cl-val';
-            sVal.textContent = `${slot.val} / ${slot.maxStyle}`;
-
-            sRow.append(sLbl, sPrev, sRange, sNext, sVal);
-            card.appendChild(sRow);
-
-            // Texture / colour row
-            const tRow = document.createElement('div');
-            tRow.className = 'cl-row';
-            const tLbl = document.createElement('label');
-            tLbl.textContent = 'Colour';
-            const tPrev = document.createElement('button');
-            tPrev.type = 'button';
-            tPrev.className = 'cl-step';
-            tPrev.textContent = '‹';
-            tPrev.disabled = maxT <= 0;
-            const tRange = document.createElement('input');
-            tRange.type = 'range';
-            tRange.className = 'cl-range';
-            tRange.min = '0';
-            tRange.max = String(maxT);
-            tRange.value = String(slot.tex);
-            tRange.disabled = maxT <= 0;
-            const tNext = document.createElement('button');
-            tNext.type = 'button';
-            tNext.className = 'cl-step';
-            tNext.textContent = '›';
-            tNext.disabled = maxT <= 0;
-            const tVal = document.createElement('span');
-            tVal.className = 'cl-val';
-            tVal.textContent = `${slot.tex} / ${maxT}`;
-
-            tRow.append(tLbl, tPrev, tRange, tNext, tVal);
-            card.appendChild(tRow);
-
-            const ui = { card, sRange, sVal, tRange, tPrev, tNext, tVal };
-
-            sPrev.addEventListener('click', () => {
-                const next = slot.val <= slot.minStyle ? slot.maxStyle : slot.val - 1;
-                updateSlotValue(slot, next, 0, ui);
-            });
-            sNext.addEventListener('click', () => {
-                const next = slot.val >= slot.maxStyle ? slot.minStyle : slot.val + 1;
-                updateSlotValue(slot, next, 0, ui);
-            });
-            sRange.addEventListener('input', () => {
-                updateSlotValue(slot, Number(sRange.value), 0, ui);
+            card.addEventListener('click', (ev) => {
+                if (ev.target.closest('.cl-colour-bar')) return;
+                if (isSelected) {
+                    // Clicking active card keeps it selected; use Reset to clear
+                    return;
+                }
+                const startTex = ownedOnly ? firstOwnedTex(item.id) : 0;
+                clState.sel[selField] = { id: item.id, tex: startTex };
+                if (selField === 'top' && !item.open) {
+                    clState.sel.shirt = null;
+                }
+                showClStatus('');
+                pushCuratedPreview();
+                renderClothingTabs();
+                renderClothingBody();
+                renderClothingSummary();
             });
 
-            tPrev.addEventListener('click', () => {
-                const curMaxT = maxTexForSlot(slot, slot.val);
-                const next = slot.tex <= 0 ? curMaxT : slot.tex - 1;
-                updateSlotValue(slot, slot.val, next, ui);
-            });
-            tNext.addEventListener('click', () => {
-                const curMaxT = maxTexForSlot(slot, slot.val);
-                const next = slot.tex >= curMaxT ? 0 : slot.tex + 1;
-                updateSlotValue(slot, slot.val, next, ui);
-            });
-            tRange.addEventListener('input', () => {
-                updateSlotValue(slot, slot.val, Number(tRange.value), ui);
-            });
+            if (isSelected && item.maxTex > 0) {
+                const bar = document.createElement('div');
+                bar.className = 'cl-colour-bar';
 
-            clSlotsEl.appendChild(card);
+                const ownedTexList = ownedOnly
+                    ? Object.keys(clState.owned[item.id] || {}).map(Number).filter((n) => !Number.isNaN(n) && n <= item.maxTex).sort((a, b) => a - b)
+                    : null;
+
+                const lbl = document.createElement('span');
+                lbl.className = 'lbl';
+                lbl.textContent = ownedOnly ? 'Owned Colour' : 'Colour / Variant';
+
+                const prev = document.createElement('button');
+                prev.type = 'button';
+                prev.className = 'cl-step';
+                prev.textContent = '‹';
+
+                const val = document.createElement('span');
+                val.className = 'cl-val';
+                if (ownedTexList && ownedTexList.length > 0) {
+                    const idx = Math.max(0, ownedTexList.indexOf(activeTex));
+                    val.textContent = `${idx + 1} / ${ownedTexList.length}`;
+                } else {
+                    val.textContent = `${activeTex + 1} / ${item.maxTex + 1}`;
+                }
+
+                const next = document.createElement('button');
+                next.type = 'button';
+                next.className = 'cl-step';
+                next.textContent = '›';
+
+                const stepTex = (dir) => {
+                    let nextTex = activeTex;
+                    if (ownedTexList && ownedTexList.length > 0) {
+                        const idx = Math.max(0, ownedTexList.indexOf(activeTex));
+                        nextTex = ownedTexList[(idx + dir + ownedTexList.length) % ownedTexList.length];
+                    } else {
+                        nextTex = (activeTex + dir + (item.maxTex + 1)) % (item.maxTex + 1);
+                    }
+                    clState.sel[selField] = { id: item.id, tex: nextTex };
+                    showClStatus('');
+                    pushCuratedPreview();
+                    renderClothingBody();
+                    renderClothingSummary();
+                };
+
+                prev.addEventListener('click', (e) => { e.stopPropagation(); stepTex(-1); });
+                next.addEventListener('click', (e) => { e.stopPropagation(); stepTex(1); });
+
+                if (!ownedTexList || ownedTexList.length > 1) {
+                    bar.append(lbl, prev, val, next);
+                    card.appendChild(bar);
+                }
+            }
+
+            clBody.appendChild(card);
         });
+    }
+
+    function renderGlovesList(ownedOnly) {
+        const list = (clState.catalogue.gloves || []).filter((g) => {
+            if (!ownedOnly) return true;
+            return g.id === 'none' || isOwnedTex('glove_' + g.id, 0);
+        });
+        list.forEach((g) => {
+            const isSelected = clState.sel.gloves === g.id;
+            const owned = g.id === 'none' || isOwnedTex('glove_' + g.id, 0);
+            const card = document.createElement('div');
+            card.className = 'cl-item' + (isSelected ? ' selected' : '');
+            card.innerHTML = `
+                <div class="cl-item-head">
+                    <div class="cl-item-title">
+                        <strong>${g.label}</strong>
+                        <small>Auto-matched to current sleeves</small>
+                    </div>
+                    <span class="cl-tag ${owned ? 'owned' : (isSelected ? 'price-buy' : '')}">${owned ? (g.id === 'none' ? 'FREE' : 'OWNED') : fmtMoney(g.price)}</span>
+                </div>
+            `;
+            card.addEventListener('click', () => {
+                clState.sel.gloves = g.id;
+                showClStatus('');
+                pushCuratedPreview();
+                renderClothingBody();
+                renderClothingSummary();
+            });
+            clBody.appendChild(card);
+        });
+    }
+
+    function renderPresetOutfits() {
+        const list = (clState.catalogue.outfits || []).filter((o) => o.brand === clState.brand);
+        if (list.length === 0) {
+            clBody.innerHTML = '<div class="empty-note">No preset outfits at this store.</div>';
+            return;
+        }
+        list.forEach((fit) => {
+            const top = findCatItem('tops', fit.top);
+            const shirt = fit.shirt ? findCatItem('shirts', fit.shirt) : null;
+            const pants = findCatItem('pants', fit.pants);
+            const shoes = findCatItem('shoes', fit.shoes);
+
+            let price = 0;
+            if (top && !isOwnedTex(top.id, fit.topTex || 0)) price += Number(top.price) || 0;
+            if (shirt && !isOwnedTex(shirt.id, fit.shirtTex || 0)) price += Number(shirt.price) || 0;
+            if (pants && !isOwnedTex(pants.id, fit.pantsTex || 0)) price += Number(pants.price) || 0;
+            if (shoes && !isOwnedTex(shoes.id, fit.shoesTex || 0)) price += Number(shoes.price) || 0;
+
+            const isSelected = clState.sel.top?.id === fit.top && clState.sel.pants?.id === fit.pants && clState.sel.shoes?.id === fit.shoes;
+            const card = document.createElement('div');
+            card.className = 'cl-item' + (isSelected ? ' selected' : '');
+            const pieces = [top?.label, pants?.label, shoes?.label].filter(Boolean).join(' • ');
+            card.innerHTML = `
+                <div class="cl-item-head">
+                    <div class="cl-item-title">
+                        <strong>${fit.label}</strong>
+                        <small>${pieces}</small>
+                    </div>
+                    <span class="cl-tag ${price === 0 ? 'owned' : (isSelected ? 'price-buy' : '')}">${price === 0 ? 'OWNED' : fmtMoney(price)}</span>
+                </div>
+            `;
+            card.addEventListener('click', () => {
+                clState.sel.top   = top   ? { id: top.id,   tex: fit.topTex   || 0 } : null;
+                clState.sel.shirt = shirt ? { id: shirt.id, tex: fit.shirtTex || 0 } : null;
+                clState.sel.pants = pants ? { id: pants.id, tex: fit.pantsTex || 0 } : null;
+                clState.sel.shoes = shoes ? { id: shoes.id, tex: fit.shoesTex || 0 } : null;
+                showClStatus('');
+                setClothingCam('full');
+                pushCuratedPreview();
+                renderClothingTabs();
+                renderClothingBody();
+                renderClothingSummary();
+            });
+            clBody.appendChild(card);
+        });
+    }
+
+    function renderSavedOutfitsTab() {
+        const saveBox = document.createElement('div');
+        saveBox.className = 'cl-save-box';
+        const inp = document.createElement('input');
+        inp.type = 'text';
+        inp.maxLength = 32;
+        inp.placeholder = 'Name your current worn outfit...';
+        const btn = document.createElement('button');
+        btn.type = 'button';
+        btn.className = 'btn-primary';
+        btn.style.flex = '0 0 auto';
+        btn.textContent = 'Save';
+        btn.addEventListener('click', () => {
+            if (clState.busy) return;
+            const name = (inp.value || '').trim();
+            if (name.length < 2) {
+                showClStatus('Enter a name (2–32 characters) for your current worn outfit.', false);
+                return;
+            }
+            clState.busy = true;
+            postNui('outfitSave', { name }).then((res) => {
+                clState.busy = false;
+                if (res && Array.isArray(res.outfits)) clState.outfits = res.outfits;
+                showClStatus((res && res.message) || 'Could not save outfit.', Boolean(res && res.ok));
+                renderClothingBody();
+            });
+        });
+        saveBox.append(inp, btn);
+        clBody.appendChild(saveBox);
+
+        if (!clState.outfits || clState.outfits.length === 0) {
+            const note = document.createElement('div');
+            note.className = 'empty-note';
+            note.textContent = 'No saved outfits yet. Buy & wear a look first, then save it here for 1-click swapping!';
+            clBody.appendChild(note);
+            return;
+        }
+
+        clState.outfits.forEach((o) => {
+            const card = document.createElement('div');
+            card.className = 'cl-item';
+            card.innerHTML = `
+                <div class="cl-item-head">
+                    <div class="cl-item-title">
+                        <strong>${o.name}</strong>
+                        <small>Saved Outfit • Free to equip</small>
+                    </div>
+                    <span class="cl-tag owned">SAVED</span>
+                </div>
+            `;
+            const actions = document.createElement('div');
+            actions.className = 'cl-outfit-actions';
+
+            const previewBtn = document.createElement('button');
+            previewBtn.type = 'button';
+            previewBtn.textContent = 'Preview';
+            previewBtn.addEventListener('click', (e) => {
+                e.stopPropagation();
+                setClothingCam('full');
+                postNui('clothingPreviewOutfitPatch', { appearance: o.appearance });
+            });
+
+            const wearBtn = document.createElement('button');
+            wearBtn.type = 'button';
+            wearBtn.textContent = 'Wear';
+            wearBtn.addEventListener('click', (e) => {
+                e.stopPropagation();
+                if (clState.busy) return;
+                clState.busy = true;
+                postNui('outfitWear', { id: o.id }).then((res) => {
+                    clState.busy = false;
+                    if (res && res.ok) {
+                        clState.sel = { top: null, shirt: null, pants: null, shoes: null, gloves: null };
+                        renderClothingSummary();
+                    }
+                    showClStatus((res && res.message) || 'Could not equip outfit.', Boolean(res && res.ok));
+                });
+            });
+
+            const delBtn = document.createElement('button');
+            delBtn.type = 'button';
+            delBtn.className = 'btn-del';
+            delBtn.textContent = 'Delete';
+            delBtn.addEventListener('click', (e) => {
+                e.stopPropagation();
+                if (clState.busy) return;
+                clState.busy = true;
+                postNui('outfitDelete', { id: o.id }).then((res) => {
+                    clState.busy = false;
+                    if (res && Array.isArray(res.outfits)) clState.outfits = res.outfits;
+                    showClStatus((res && res.message) || 'Deleted.', Boolean(res && res.ok));
+                    renderClothingBody();
+                });
+            });
+
+            actions.append(previewBtn, wearBtn, delBtn);
+            card.appendChild(actions);
+            clBody.appendChild(card);
+        });
+    }
+
+    function renderClothingBody() {
+        clBody.innerHTML = '';
+        if (clState.tab === 'outfits') {
+            renderSavedOutfitsTab();
+            return;
+        }
+        const ownedOnly = (clState.tab === 'wardrobe');
+        if (clState.subcat === 'outfits') {
+            renderPresetOutfits();
+        } else if (clState.subcat === 'tops') {
+            renderGarmentList('tops', 'top', clState.catalogue.tops || [], ownedOnly);
+        } else if (clState.subcat === 'shirts') {
+            renderGarmentList('shirts', 'shirt', clState.catalogue.shirts || [], ownedOnly);
+        } else if (clState.subcat === 'pants') {
+            renderGarmentList('pants', 'pants', clState.catalogue.pants || [], ownedOnly);
+        } else if (clState.subcat === 'shoes') {
+            renderGarmentList('shoes', 'shoes', clState.catalogue.shoes || [], ownedOnly);
+        } else if (clState.subcat === 'gloves') {
+            renderGlovesList(ownedOnly);
+        }
     }
 
     function closeClothing() {
@@ -778,6 +1098,16 @@
         document.body.hidden = true;
         postNui('clothingClose', {});
     }
+
+    clTabs.addEventListener('click', (ev) => {
+        const btn = ev.target.closest('button[data-tab]');
+        if (!btn) return;
+        clState.tab = btn.dataset.tab;
+        if (clState.tab === 'shop') clState.subcat = 'tops';
+        if (clState.tab === 'wardrobe') clState.subcat = 'tops';
+        renderClothingTabs();
+        renderClothingBody();
+    });
 
     clCams.addEventListener('click', (ev) => {
         const btn = ev.target.closest('button[data-cam]');
@@ -805,46 +1135,33 @@
 
     clReset.addEventListener('click', () => {
         if (clState.busy) return;
-        clState.slots.forEach((s) => {
-            s.val = s.origVal;
-            s.tex = s.origTex;
-        });
+        clState.sel = { top: null, shirt: null, pants: null, shoes: null, gloves: null };
         showClStatus('');
         postNui('clothingReset', {});
-        renderClothingSlots();
+        renderClothingTabs();
+        renderClothingBody();
         renderClothingSummary();
     });
 
     clBuy.addEventListener('click', () => {
         if (clState.busy) return;
-        const patch = {};
-        let any = false;
-        clState.slots.forEach((s) => {
-            if (isSlotChanged(s)) {
-                patch[s.key] = s.val;
-                patch[s.key + 'Texture'] = s.tex;
-                any = true;
-            }
-        });
-        if (!any) return;
+        const totals = computeClothingTotals();
+        if (!totals.any) return;
 
         clState.busy = true;
         renderClothingSummary();
-        postNui('clothingBuy', { patch }).then((res) => {
+        postNui('clothingBuyCurated', { selection: clState.sel }).then((res) => {
             clState.busy = false;
-            if (res && typeof res.cash === 'number') {
-                clState.cash = res.cash;
-            }
+            if (res && typeof res.cash === 'number') clState.cash = res.cash;
+            if (res && res.owned && typeof res.owned === 'object') clState.owned = res.owned;
             if (res && res.ok) {
-                clState.slots.forEach((s) => {
-                    s.origVal = s.val;
-                    s.origTex = s.tex;
-                });
+                clState.sel = { top: null, shirt: null, pants: null, shoes: null, gloves: null };
                 showClStatus(res.message || 'Outfit saved!', true);
             } else {
-                showClStatus((res && res.message) || 'Could not buy outfit.', false);
+                showClStatus((res && res.message) || 'Could not complete purchase.', false);
             }
-            renderClothingSlots();
+            renderClothingTabs();
+            renderClothingBody();
             renderClothingSummary();
         });
     });
@@ -947,19 +1264,28 @@
             hideTip();
             mainPanel.hidden = true;
 
-            clState.open    = true;
-            clState.storeId = d.storeId;
-            clState.cash    = Number(d.cash) || 0;
-            clState.slots   = Array.isArray(d.slots) ? d.slots : [];
-            clState.cam     = 'full';
-            clState.busy    = false;
+            clState.open      = true;
+            clState.storeId   = d.storeId;
+            clState.brand     = d.brand || 'binco';
+            clState.brandMeta = d.brandMeta || { name: d.label || 'Clothing Store', tagline: '' };
+            clState.cash      = Number(d.cash) || 0;
+            clState.catalogue = d.catalogue || { tops: [], shirts: [], pants: [], shoes: [], outfits: [], gloves: [] };
+            clState.owned     = d.owned || {};
+            clState.outfits   = Array.isArray(d.outfits) ? d.outfits : [];
+            clState.tab       = 'shop';
+            clState.subcat    = 'outfits';
+            clState.cam       = 'full';
+            clState.sel       = { top: null, shirt: null, pants: null, shoes: null, gloves: null };
+            clState.busy      = false;
 
-            clTitle.textContent = d.label || 'Clothing Store';
+            clTitle.textContent = d.label || clState.brandMeta.name || 'Clothing Store';
+            clSub.textContent   = clState.brandMeta.tagline || 'Curated Clothing';
             showClStatus('');
             clCams.querySelectorAll('button').forEach((b) => {
                 b.classList.toggle('active', b.dataset.cam === 'full');
             });
-            renderClothingSlots();
+            renderClothingTabs();
+            renderClothingBody();
             renderClothingSummary();
             document.body.classList.add('clothing-mode');
             clShell.hidden = false;
