@@ -15,13 +15,22 @@ local function getInventory()
     return nil
 end
 
+local ROBBERY_OWNED_ITEMS = {
+    sticky_bomb = true,
+    zip_tie     = true,
+}
+
 local function registerShopItems()
     local inv = getInventory()
     if not inv then return end
+    local robberyRunning = (GetResourceState('gem_robbery') == 'started')
     local count = 0
     for name, def in pairs(Config.CustomItems or {}) do
-        local ok = pcall(function() inv:RegisterItem(name, def) end)
-        if ok then count = count + 1 end
+        -- Avoid owner conflict with gem_robbery's dynamically registered items
+        if not (robberyRunning and ROBBERY_OWNED_ITEMS[name]) then
+            local ok = pcall(function() inv:RegisterItem(name, def) end)
+            if ok then count = count + 1 end
+        end
     end
     print(('^2[gem_shops]^7 Registered %d shop item definition(s) with inventory.'):format(count))
 end
