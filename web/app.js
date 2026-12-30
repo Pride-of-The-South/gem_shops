@@ -596,14 +596,31 @@
         brandMeta: null,
         cash: 0,
         catalogue: { tops: [], shirts: [], pants: [], shoes: [], hats: [], glasses: [], watches: [], accessories: [], outfits: [], gloves: [] },
-        owned: {},        // { [itemId]: { [texStr]: true } }
-        outfits: [],      // saved outfits from SQL
-        tab: 'shop',      // 'shop' | 'wardrobe' | 'outfits'
+        owned: {},            // { [itemId]: { [texStr]: true } }
+        carriedWearables: {}, // { [itemId]: { [texStr]: 'equipped' | 'carried' } }
+        outfits: [],          // saved outfits from SQL
+        tab: 'shop',          // 'shop' | 'wardrobe' | 'outfits'
         subcat: 'outfits',
         cam: 'full',
         sel: emptySelection(),
         busy: false,
     };
+
+    const INV_WEARABLE_SLOTS = new Set(['hats', 'glasses', 'watches', 'accessories']);
+
+    function isInvWearableSlot(slotKey) {
+        return INV_WEARABLE_SLOTS.has(slotKey);
+    }
+
+    function wearableInvStatus(itemId, tex) {
+        const m = clState.carriedWearables && clState.carriedWearables[itemId];
+        return (m && m[String(Math.max(0, Number(tex) || 0))]) || null;
+    }
+
+    function hasAnyCarriedWearable(itemId) {
+        const m = clState.carriedWearables && clState.carriedWearables[itemId];
+        return Boolean(m && Object.keys(m).length > 0);
+    }
 
     function showClStatus(text, ok) {
         if (!text) {
@@ -684,7 +701,10 @@
             if (!selObj || !selObj.id) return;
             const item = findCatItem(slotKey, selObj.id);
             if (!item) return;
-            const owned = isOwnedTex(item.id, selObj.tex) || (Number(item.price) || 0) <= 0;
+            const isFree = (Number(item.price) || 0) <= 0;
+            const owned = isInvWearableSlot(slotKey)
+                ? (isFree || Boolean(wearableInvStatus(item.id, selObj.tex)))
+                : (isFree || isOwnedTex(item.id, selObj.tex));
             if (owned) {
                 ownedCount += 1;
             } else {
@@ -810,12 +830,15 @@
     }
 
     function renderGarmentList(slotKey, selField, items, ownedOnly) {
+        const invSlot = isInvWearableSlot(slotKey);
         const list = ownedOnly
-            ? items.filter((it) => hasAnyOwnedTex(it.id) || (Number(it.price) || 0) <= 0)
+            ? items.filter((it) => (invSlot ? hasAnyCarriedWearable(it.id) : hasAnyOwnedTex(it.id)) || (Number(it.price) || 0) <= 0)
             : items.filter((it) => itemInBrand(it));
 
         if (list.length === 0) {
-            clBody.innerHTML = `<div class="empty-note">${ownedOnly ? 'No owned items in this category yet. Buy garments from any store to unlock them permanently!' : 'No items in this category at this store.'}</div>`;
+            clBody.innerHTML = `<div class="empty-note">${ownedOnly
+                ? (invSlot ? 'No items for this slot in your inventory right now. Buy one from the Store tab to equip or remove it via your inventory!' : 'No owned items in this category yet. Buy garments from any store to unlock them permanently!')
+                : 'No items in this category at this store.'}</div>`;
             return;
         }
 
@@ -825,24 +848,29 @@
             const isSelected = curSel && curSel.id === item.id;
 
             const ownedTexList = ownedOnly
-                ? validTex.filter((t) => isOwnedTex(item.id, t))
+                ? validTex.filter((t) => (invSlot ? Boolean(wearableInvStatus(item.id, t)) : isOwnedTex(item.id, t)))
                 : null;
             const texChoices = (ownedTexList && ownedTexList.length > 0) ? ownedTexList : validTex;
 
             const defaultTex = texChoices[0] ?? 0;
             const activeTex = isSelected ? curSel.tex : defaultTex;
             const isFreeRemove = (Number(item.price) || 0) <= 0;
-            const owned = isFreeRemove || isOwnedTex(item.id, activeTex);
+            const invStatus = invSlot ? wearableInvStatus(item.id, activeTex) : null;
+            const owned = isFreeRemove || (invSlot ? Boolean(invStatus) : isOwnedTex(item.id, activeTex));
 
             const card = document.createElement('div');
             card.className = 'cl-item' + (isSelected ? ' selected' : '');
 
-            const subMeta = item.open
-                ? `${item.cat} • Open (supports layer)`
-                : item.cat;
+            const subMeta = invSlot
+                ? (isFreeRemove ? `${item.cat} • Unequips inventory slot` : `${item.cat} • Inventory Item (equip/remove anytime)`)
+                : (item.open ? `${item.cat} • Open (supports layer)` : item.cat);
 
             const tagClass = owned ? 'cl-tag owned' : (isSelected ? 'cl-tag price-buy' : 'cl-tag');
-            const tagText  = isFreeRemove ? 'FREE' : (owned ? 'OWNED' : fmtMoney(item.price));
+            const tagText  = isFreeRemove
+                ? (invSlot ? 'UNEQUIP' : 'FREE')
+                : (invSlot
+                    ? (invStatus === 'equipped' ? 'EQUIPPED' : (invStatus === 'carried' ? 'IN BAG' : fmtMoney(item.price)))
+                    : (owned ? 'OWNED' : fmtMoney(item.price)));
 
             const head = document.createElement('div');
             head.className = 'cl-item-head';
@@ -1180,6 +1208,7 @@
             clState.busy = false;
             if (res && typeof res.cash === 'number') clState.cash = res.cash;
             if (res && res.owned && typeof res.owned === 'object') clState.owned = res.owned;
+            if (res && res.carriedWearables && typeof res.carriedWearables === 'object') clState.carriedWearables = res.carriedWearables;
             if (res && res.ok) {
                 clState.sel = emptySelection();
                 showClStatus(res.message || 'Outfit saved!', true);
@@ -1295,9 +1324,10 @@
             clState.brand     = d.brand || 'binco';
             clState.brandMeta = d.brandMeta || { name: d.label || 'Clothing Store', tagline: '' };
             clState.cash      = Number(d.cash) || 0;
-            clState.catalogue = d.catalogue || { tops: [], shirts: [], pants: [], shoes: [], hats: [], glasses: [], watches: [], accessories: [], outfits: [], gloves: [] };
-            clState.owned     = d.owned || {};
-            clState.outfits   = Array.isArray(d.outfits) ? d.outfits : [];
+            clState.catalogue        = d.catalogue || { tops: [], shirts: [], pants: [], shoes: [], hats: [], glasses: [], watches: [], accessories: [], outfits: [], gloves: [] };
+            clState.owned            = d.owned || {};
+            clState.carriedWearables = d.carriedWearables || {};
+            clState.outfits          = Array.isArray(d.outfits) ? d.outfits : [];
             clState.tab       = 'shop';
             clState.subcat    = 'outfits';
             clState.cam       = 'full';

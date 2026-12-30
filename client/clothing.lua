@@ -180,6 +180,30 @@ local function startFittingCam(showroomVec4)
             DisableAllControlActions(0)
             HideHudAndRadarThisFrame()
             updateFittingCam(dt)
+
+            -- Keep actively previewed hat/glasses intact against ewe-inventory's 450ms prop restore loop
+            if previewAppearance then
+                local p = PlayerPedId()
+                local wantHat = tonumber(previewAppearance.hat)
+                local wantHatTex = tonumber(previewAppearance.hatTexture) or 0
+                if wantHat ~= nil then
+                    if wantHat < 0 then
+                        if GetPedPropIndex(p, 0) ~= -1 then ClearPedProp(p, 0) end
+                    elseif GetPedPropIndex(p, 0) ~= wantHat or GetPedPropTextureIndex(p, 0) ~= wantHatTex then
+                        SetPedPropIndex(p, 0, wantHat, wantHatTex, true)
+                    end
+                end
+                local wantGls = tonumber(previewAppearance.glasses)
+                local wantGlsTex = tonumber(previewAppearance.glassesTexture) or 0
+                if wantGls ~= nil then
+                    if wantGls < 0 then
+                        if GetPedPropIndex(p, 1) ~= -1 then ClearPedProp(p, 1) end
+                    elseif GetPedPropIndex(p, 1) ~= wantGls or GetPedPropTextureIndex(p, 1) ~= wantGlsTex then
+                        SetPedPropIndex(p, 1, wantGls, wantGlsTex, true)
+                    end
+                end
+            end
+
             Wait(0)
         end
     end)
@@ -330,30 +354,32 @@ RegisterNetEvent('gem_shops:openClothingUi', function(payload)
     startFittingCam(payload.showroom or (Config.ClothingStores[payload.storeId] and Config.ClothingStores[payload.storeId].showroom))
     SetNuiFocus(true, true)
     SendNUIMessage({
-        action     = 'openClothing',
-        accent     = accent,
-        storeId    = payload.storeId,
-        label      = payload.label or 'Clothing Store',
-        brand      = brand,
-        brandMeta  = brandMeta,
-        gender     = gender,
-        cash       = payload.cash or 0,
-        appearance = payload.appearance,
-        catalogue  = catalogue,
-        owned      = payload.owned or {},
-        outfits    = payload.outfits or {},
+        action           = 'openClothing',
+        accent           = accent,
+        storeId          = payload.storeId,
+        label            = payload.label or 'Clothing Store',
+        brand            = brand,
+        brandMeta        = brandMeta,
+        gender           = gender,
+        cash             = payload.cash or 0,
+        appearance       = payload.appearance,
+        catalogue        = catalogue,
+        owned            = payload.owned or {},
+        carriedWearables = payload.carriedWearables or {},
+        outfits          = payload.outfits or {},
     })
 end)
 
-RegisterNetEvent('gem_shops:clothingResult', function(reqId, ok, msg, cash, appearance, owned)
+RegisterNetEvent('gem_shops:clothingResult', function(reqId, ok, msg, cash, appearance, owned, carriedWearables)
     local p = pendingReqs[reqId]
     if p then
-        p.done       = true
-        p.ok         = (ok == true)
-        p.msg        = msg
-        p.cash       = cash
-        p.appearance = appearance
-        p.owned      = owned
+        p.done             = true
+        p.ok               = (ok == true)
+        p.msg              = msg
+        p.cash             = cash
+        p.appearance       = appearance
+        p.owned            = owned
+        p.carriedWearables = carriedWearables
     end
     if ok then
         if type(appearance) == 'table' then
@@ -545,12 +571,13 @@ local function awaitServerRequest(eventName, args, cb)
         end
         pendingReqs[reqId] = nil
         cb({
-            ok         = p.ok,
-            message    = p.msg,
-            cash       = p.cash,
-            appearance = p.appearance,
-            owned      = p.owned,
-            outfits    = p.outfits,
+            ok               = p.ok,
+            message          = p.msg,
+            cash             = p.cash,
+            appearance       = p.appearance,
+            owned            = p.owned,
+            carriedWearables = p.carriedWearables,
+            outfits          = p.outfits,
         })
     end)
 end
