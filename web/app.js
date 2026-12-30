@@ -49,6 +49,11 @@
     const cartList   = document.getElementById('cart-list');
     const cartEmpty  = document.getElementById('cart-empty');
     const cartCount  = document.getElementById('cart-count');
+    const spaceBox   = document.getElementById('space-box');
+    const spaceLabel = document.getElementById('space-label');
+    const spaceVal   = document.getElementById('space-val');
+    const spaceBase  = document.getElementById('space-base');
+    const spaceCart  = document.getElementById('space-cart');
     const cashVal    = document.getElementById('cash-val');
     const totalVal   = document.getElementById('total-val');
     const totalRow   = totalVal.closest('.total-row');
@@ -63,11 +68,163 @@
         label: 'Shop',
         cash: 0,
         items: [],
+        invSpace: null,
         category: 'All',
         query: '',
         cart: new Map(), // name -> qty
         busy: false,
     };
+
+    // =========================================================================
+    // LIVE 2D INVENTORY BIN-PACKER (MIRRORS ewe-inventory & gem_shops SERVER)
+    // =========================================================================
+    function cloneGrid(g) {
+        if (!g) return null;
+        return {
+            w: Number(g.w) || 4,
+            h: Number(g.h) || 2,
+            label: g.label || '',
+            items: (g.items || []).map((it) => ({
+                name: it.name,
+                x: Number(it.x) || 1,
+                y: Number(it.y) || 1,
+                w: Number(it.w) || 1,
+                h: Number(it.h) || 1,
+                qty: Number(it.qty) || 1,
+                canMerge: Boolean(it.canMerge),
+            })),
+        };
+    }
+
+    function gridUsedCells(g) {
+        if (!g) return 0;
+        let used = 0;
+        for (const it of g.items) used += (it.w * it.h);
+        return used;
+    }
+
+    function gridOverlaps(g, x, y, w, h) {
+        if (x < 1 || y < 1 || (x + w - 1) > g.w || (y + h - 1) > g.h) return true;
+        for (const o of g.items) {
+            if (x < (o.x + o.w) && (x + w) > o.x && y < (o.y + o.h) && (y + h) > o.y) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    function placeInGrid(g, item, qty) {
+        let rem = qty;
+        const maxStack = Math.max(1, Number(item.maxStack) || 1);
+        const w = Math.max(1, Number(item.w) || 1);
+        const h = Math.max(1, Number(item.h) || 1);
+        const rotatable = item.rotatable !== false;
+
+        if (maxStack > 1) {
+            for (const o of g.items) {
+                if (o.name === item.name && o.canMerge && o.qty < maxStack) {
+                    const add = Math.min(rem, maxStack - o.qty);
+                    o.qty += add;
+                    rem -= add;
+                    if (rem <= 0) return 0;
+                }
+            }
+        }
+
+        const orientations = [[w, h]];
+        if (rotatable && w !== h) orientations.push([h, w]);
+
+        while (rem > 0) {
+            const chunk = Math.min(rem, maxStack);
+            let placed = false;
+            for (const [rw, rh] of orientations) {
+                for (let y = 1; y <= g.h && !placed; y++) {
+                    for (let x = 1; x <= g.w && !placed; x++) {
+                        if (!gridOverlaps(g, x, y, rw, rh)) {
+                            g.items.push({
+                                name: item.name,
+                                x,
+                                y,
+                                w: rw,
+                                h: rh,
+                                qty: chunk,
+                                canMerge: maxStack > 1,
+                            });
+                            placed = true;
+                        }
+                    }
+                }
+                if (placed) break;
+            }
+            if (!placed) return rem;
+            rem -= chunk;
+        }
+        return 0;
+    }
+
+    function placeAcrossContainers(pockets, bag, item, qty) {
+        let rem = placeInGrid(pockets, item, qty);
+        if (rem > 0 && bag && !item.isBag) {
+            rem = placeInGrid(bag, item, rem);
+        }
+        return rem;
+    }
+
+    function simulateCart(cartMap) {
+        if (!state.invSpace || !state.invSpace.pockets) return null;
+        const byName = new Map(state.items.map((it) => [it.name, it]));
+        const pockets = cloneGrid(state.invSpace.pockets);
+        const bag = state.invSpace.bag ? cloneGrid(state.invSpace.bag) : null;
+
+        const baseUsed = gridUsedCells(pockets) + gridUsedCells(bag);
+        const totalCells = (pockets.w * pockets.h) + (bag ? (bag.w * bag.h) : 0);
+
+        let ok = true;
+        cartMap.forEach((qty, name) => {
+            if (!ok || qty <= 0) return;
+            const it = byName.get(name);
+            if (!it) return;
+            const rem = placeAcrossContainers(pockets, bag, it, qty);
+            if (rem > 0) ok = false;
+        });
+
+        const totalUsed = gridUsedCells(pockets) + gridUsedCells(bag);
+        return {
+            ok,
+            pockets,
+            bag,
+            baseUsed,
+            totalUsed,
+            totalCells,
+            freeCells: Math.max(0, totalCells - totalUsed),
+            bagLabel: state.invSpace.bag ? state.invSpace.bag.label : null,
+        };
+    }
+
+    function canFitOnSim(sim, item, qty) {
+        if (!sim) return true;
+        const p = cloneGrid(sim.pockets);
+        const b = sim.bag ? cloneGrid(sim.bag) : null;
+        return placeAcrossContainers(p, b, item, qty) === 0;
+    }
+
+    function maxAddableUnits(item, wantDelta) {
+        if (!state.invSpace || wantDelta <= 0) return wantDelta;
+        const sim = simulateCart(state.cart);
+        if (!sim) return wantDelta;
+        const p = cloneGrid(sim.pockets);
+        const b = sim.bag ? cloneGrid(sim.bag) : null;
+        const rem = placeAcrossContainers(p, b, item, wantDelta);
+        return Math.max(0, wantDelta - rem);
+    }
+
+    function flashSpaceBox() {
+        if (!spaceBox) return;
+        spaceBox.classList.remove('flash');
+        void spaceBox.offsetWidth;
+        spaceBox.classList.add('flash');
+        setTimeout(() => spaceBox.classList.remove('flash'), 550);
+    }
 
     function fmtMoney(n) {
         return '$' + Math.max(0, Math.floor(Number(n) || 0)).toLocaleString('en-US');
@@ -122,7 +279,34 @@
     }
 
     function addCart(name, delta) {
+        const it = state.items.find((x) => x.name === name);
         const cur = state.cart.get(name) || 0;
+        if (delta > 0 && it) {
+            const roomToCap = Math.max(0, 99 - cur);
+            const want = Math.min(delta, roomToCap);
+            if (want <= 0) return;
+
+            const fit = maxAddableUnits(it, want);
+            if (fit <= 0) {
+                const bagHint = (it.isBag && state.invSpace && state.invSpace.bag)
+                    ? ' (bags only fit in pockets)'
+                    : '';
+                showStatus(`Inventory full — no room for ${it.label} (${it.w || 1}×${it.h || 1})${bagHint}.`, false);
+                flashSpaceBox();
+                return;
+            }
+            state.cart.set(name, cur + fit);
+            if (fit < want) {
+                showStatus(`Added ${fit}× ${it.label} — inventory space limit reached.`, false);
+                flashSpaceBox();
+            } else {
+                showStatus('');
+            }
+            renderStock();
+            renderCart();
+            return;
+        }
+
         const next = Math.max(0, Math.min(99, cur + delta));
         if (next <= 0) state.cart.delete(name);
         else state.cart.set(name, next);
@@ -159,7 +343,10 @@
         return tpl.content.firstChild;
     }
 
-    function showTip(it, ev) {
+    function showTip(it, ev, canFit) {
+        const spaceText = canFit === false
+            ? '<span style="color:#ff747d">No space left</span>'
+            : (it.isBag ? 'Pockets only' : 'Fits');
         tipEl.innerHTML = `
             <div class="itemTitle">
                 <strong>${it.label}</strong>
@@ -169,6 +356,7 @@
             <dl class="itemMeta">
                 <dt>Category</dt><dd>${it.cat || 'General'}</dd>
                 <dt>Unit Price</dt><dd>${fmtMoney(it.price)}</dd>
+                <dt>Inventory</dt><dd>${spaceText}</dd>
             </dl>
         `;
         tipEl.hidden = false;
@@ -210,14 +398,18 @@
         const COLS = 5;
         const MIN_CELLS = 15;
         const totalCells = Math.max(MIN_CELLS, Math.ceil(filtered.length / COLS) * COLS);
+        const sim = simulateCart(state.cart);
 
         filtered.forEach((it) => {
             const cell = document.createElement('div');
             cell.className = 'cell';
 
             const qty = state.cart.get(it.name) || 0;
+            const fitsMore = canFitOnSim(sim, it, 1);
             const tile = document.createElement('div');
-            tile.className = 'tile' + (qty > 0 ? ' in-cart' : '');
+            tile.className = 'tile'
+                + (qty > 0 ? ' in-cart' : '')
+                + (!fitsMore ? ' no-space' : '');
             tile.style.setProperty('--tone', it.tone || '#795cf5');
 
             tile.appendChild(renderItemVisual(it, 'tile-icon'));
@@ -227,6 +419,11 @@
                 qEl.className = 'qty-pill';
                 qEl.textContent = '×' + qty;
                 tile.appendChild(qEl);
+            } else if (!fitsMore) {
+                const fEl = document.createElement('em');
+                fEl.className = 'full-pill';
+                fEl.textContent = 'FULL';
+                tile.appendChild(fEl);
             }
 
             const pEl = document.createElement('em');
@@ -249,7 +446,7 @@
                 if (state.busy) return;
                 addCart(it.name, -1);
             });
-            tile.addEventListener('mouseenter', (ev) => showTip(it, ev));
+            tile.addEventListener('mouseenter', (ev) => showTip(it, ev, fitsMore));
             tile.addEventListener('mousemove', positionTip);
             tile.addEventListener('mouseleave', hideTip);
 
@@ -267,6 +464,7 @@
 
     function renderCart() {
         const byName = new Map(state.items.map((it) => [it.name, it]));
+        const sim = simulateCart(state.cart);
         let total = 0;
         let totalQty = 0;
 
@@ -305,7 +503,9 @@
 
             const plus = document.createElement('button');
             plus.type = 'button';
-            plus.title = 'Add 1';
+            const canAddMore = qty < 99 && canFitOnSim(sim, it, 1);
+            plus.disabled = !canAddMore || state.busy;
+            plus.title = canAddMore ? 'Add 1' : 'No space left';
             plus.textContent = '+';
             plus.addEventListener('click', () => addCart(name, 1));
 
@@ -325,7 +525,26 @@
         cartEmpty.hidden = totalQty > 0;
         cartCount.textContent = `${totalQty} selected`;
         cashVal.textContent = fmtMoney(state.cash);
-        shopSub.textContent = `Cash on hand: ${fmtMoney(state.cash)}`;
+
+        if (sim && sim.totalCells > 0) {
+            spaceBox.hidden = false;
+            const addedCells = Math.max(0, sim.totalUsed - sim.baseUsed);
+            const basePct = Math.min(100, (sim.baseUsed / sim.totalCells) * 100);
+            const cartPct = Math.min(100 - basePct, (addedCells / sim.totalCells) * 100);
+            const ratio = sim.totalUsed / sim.totalCells;
+
+            spaceLabel.textContent = sim.bagLabel ? `Pockets + ${sim.bagLabel}` : 'Pockets space';
+            spaceVal.textContent = `${sim.totalUsed} / ${sim.totalCells} cells`;
+            spaceBase.style.width = `${basePct.toFixed(1)}%`;
+            spaceCart.style.width = `${cartPct.toFixed(1)}%`;
+            spaceBox.classList.toggle('is-full', sim.freeCells <= 0);
+            spaceBox.classList.toggle('near-full', sim.freeCells > 0 && ratio >= 0.85);
+            shopSub.textContent = `Cash: ${fmtMoney(state.cash)} • ${sim.freeCells} / ${sim.totalCells} cells free`;
+        } else {
+            spaceBox.hidden = true;
+            shopSub.textContent = `Cash on hand: ${fmtMoney(state.cash)}`;
+        }
+
         totalVal.textContent = fmtMoney(total);
 
         const overBudget = total > state.cash;
@@ -371,9 +590,15 @@
             if (res && typeof res.cash === 'number') {
                 state.cash = res.cash;
             }
+            if (res && res.invSpace) {
+                state.invSpace = res.invSpace;
+            }
             if (res && res.ok) {
                 state.cart.clear();
-                showStatus(res.message || 'Purchase complete.', true);
+                const simAfter = simulateCart(state.cart);
+                const anyFit = !simAfter || state.items.some((it) => canFitOnSim(simAfter, it, 1));
+                const baseMsg = res.message || 'Purchase complete.';
+                showStatus(anyFit ? baseMsg : `${baseMsg} Inventory is now full.`, true);
             } else {
                 showStatus((res && res.message) || 'Could not complete purchase.', false);
             }
@@ -402,6 +627,7 @@
             state.label    = d.label || 'Shop';
             state.cash     = Number(d.cash) || 0;
             state.items    = Array.isArray(d.items) ? d.items : [];
+            state.invSpace = d.invSpace || null;
             state.category = 'All';
             state.query    = '';
             state.busy     = false;

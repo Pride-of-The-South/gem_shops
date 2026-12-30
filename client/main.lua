@@ -300,22 +300,24 @@ RegisterNetEvent('gem_shops:openUi', function(payload)
 
     SetNuiFocus(true, true)
     SendNUIMessage({
-        action = 'open',
-        accent = accent,
-        shopId = payload.shopId,
-        label  = payload.label,
-        cash   = payload.cash or 0,
-        items  = payload.items or {},
+        action   = 'open',
+        accent   = accent,
+        shopId   = payload.shopId,
+        label    = payload.label,
+        cash     = payload.cash or 0,
+        items    = payload.items or {},
+        invSpace = payload.invSpace,
     })
 end)
 
-RegisterNetEvent('gem_shops:checkoutResult', function(reqId, ok, msg, cash)
+RegisterNetEvent('gem_shops:checkoutResult', function(reqId, ok, msg, cash, invSpace)
     local p = pendingChecks[reqId]
     if p then
-        p.done = true
-        p.ok   = (ok == true)
-        p.msg  = msg
-        p.cash = cash
+        p.done     = true
+        p.ok       = (ok == true)
+        p.msg      = msg
+        p.cash     = cash
+        p.invSpace = invSpace
     end
     if ok then
         PlaySoundFrontend(-1, 'PICK_UP', 'HUD_FRONTEND_DEFAULT_SOUNDSET', true)
@@ -357,9 +359,10 @@ RegisterNUICallback('purchase', function(data, cb)
         end
         pendingChecks[reqId] = nil
         cb({
-            ok      = p.ok,
-            message = p.msg,
-            cash    = p.cash,
+            ok       = p.ok,
+            message  = p.msg,
+            cash     = p.cash,
+            invSpace = p.invSpace,
         })
     end)
 end)
