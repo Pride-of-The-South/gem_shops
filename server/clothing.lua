@@ -6,6 +6,8 @@ local useOxMySQL        = false
 local FALLBACK_JSON     = 'data/gem_wardrobe.json'
 local fallbackStore     = { wardrobe = {}, outfits = {}, nextOutfitId = 1 }
 local MAX_SAVED_OUTFITS = 8
+local SHOWROOM_BUCKET_BASE = 41000
+local showroomSessions  = {} -- [src] = { storeId = id, prevBucket = bucket }
 
 local OUTFIT_ALLOWED_KEYS = {
     top = true, topTexture = true,
@@ -172,6 +174,57 @@ local function fetchSavedOutfits(charId)
     return list
 end
 
+local function hasEquippedBodyArmour(src)
+    local inv = GemShopsServer and GemShopsServer.getInventory and GemShopsServer.getInventory()
+    if inv then
+        local ok, vest = pcall(function() return inv:GetEquippedItem(src, 'armour') end)
+        if ok and type(vest) == 'table' and vest.id ~= nil then
+            return true
+        end
+    end
+    local ped = GetPlayerPed(src)
+    if ped and ped ~= 0 and DoesEntityExist(ped) and GetPedArmour(ped) > 0 then
+        return true
+    end
+    return false
+end
+
+local function enterShowroomSession(src, storeId)
+    if showroomSessions[src] then
+        showroomSessions[src].storeId = storeId
+        return
+    end
+    local prevBucket = GetPlayerRoutingBucket(src) or 0
+    local privBucket = SHOWROOM_BUCKET_BASE + src
+    showroomSessions[src] = { storeId = storeId, prevBucket = prevBucket }
+    SetPlayerRoutingBucket(src, privBucket)
+    SetRoutingBucketPopulationEnabled(privBucket, false)
+end
+
+local function leaveShowroomSession(src)
+    local sess = showroomSessions[src]
+    if not sess then return end
+    showroomSessions[src] = nil
+    if GetPlayerEndpoint(src) then
+        SetPlayerRoutingBucket(src, sess.prevBucket or 0)
+    end
+end
+
+AddEventHandler('playerDropped', function()
+    showroomSessions[source] = nil
+end)
+
+AddEventHandler('onResourceStop', function(res)
+    if res ~= GetCurrentResourceName() then return end
+    for src in pairs(showroomSessions) do
+        leaveShowroomSession(src)
+    end
+end)
+
+RegisterNetEvent('gem_shops:exitClothing', function()
+    leaveShowroomSession(source)
+end)
+
 local function checkClothingStoreAccess(src, storeId)
     local store = Config.ClothingStores and Config.ClothingStores[storeId]
     if not store then return nil, 'Clothing store not found.' end
@@ -179,7 +232,10 @@ local function checkClothingStoreAccess(src, storeId)
     if not ped or ped == 0 or not DoesEntityExist(ped) then
         return nil, 'Player not ready.'
     end
-    if #(GetEntityCoords(ped) - store.coords) > (Config.ClothingMaxDist or 12.0) then
+    local pPos = GetEntityCoords(ped)
+    local refPos = store.showroom and vector3(store.showroom.x, store.showroom.y, store.showroom.z) or store.coords
+    local maxD = Config.ClothingMaxDist or 12.0
+    if #(pPos - store.coords) > maxD and #(pPos - refPos) > maxD then
         return nil, 'You are too far from the clothing store.'
     end
     return store, nil
@@ -227,6 +283,15 @@ RegisterNetEvent('gem_shops:requestOpenClothing', function(storeId)
         return
     end
 
+    -- Block entering fitting room while wearing body armour (prevents vest/jacket clipping)
+    if hasEquippedBodyArmour(src) then
+        TriggerClientEvent('gem_shops:openDenied', src, 'Unequip your body armour before trying on clothes.')
+        return
+    end
+
+    -- Isolate player in a private empty routing bucket so nobody walks in front of the showroom camera
+    enterShowroomSession(src, storeId)
+
     local brand = store.brand or 'binco'
     local brandMeta = (Config.BrandMeta and Config.BrandMeta[brand]) or { name = store.label, tagline = 'Clothing Store' }
     local owned = fetchOwnedMap(char.id)
@@ -237,6 +302,7 @@ RegisterNetEvent('gem_shops:requestOpenClothing', function(storeId)
         label      = store.label,
         brand      = brand,
         brandMeta  = brandMeta,
+        showroom   = store.showroom,
         gender     = char.gender,
         cash       = GemShopsServer.getPlayerCash(src),
         appearance = char.appearance,

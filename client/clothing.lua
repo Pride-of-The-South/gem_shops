@@ -12,6 +12,9 @@ local previewCam        = nil
 local camPreset         = 'full'
 local camYawOffset      = 0.0
 local baseHeading       = 0.0
+local showroomOrigin    = nil
+local savedReturnCoords = nil
+local savedReturnHead   = 0.0
 local reqSeq            = 0
 local pendingReqs       = {}
 
@@ -95,13 +98,13 @@ end
 
 local function updateFittingCam()
     if not openClothingId or not previewCam or not DoesCamExist(previewCam) then return end
-    local ped = PlayerPedId()
-    local pPos = GetEntityCoords(ped)
+    local pPos = showroomOrigin or GetEntityCoords(PlayerPedId())
     local p = CAM_PRESETS[camPreset] or CAM_PRESETS.full
 
-    local rad = math.rad(baseHeading)
-    local fwdX = -math.sin(rad)
-    local fwdY =  math.cos(rad)
+    -- Fixed predetermined showroom camera directly in front of the predetermined spot
+    local rad    = math.rad(baseHeading)
+    local fwdX   = -math.sin(rad)
+    local fwdY   =  math.cos(rad)
     local rightX =  math.cos(rad)
     local rightY =  math.sin(rad)
 
@@ -119,18 +122,38 @@ local function updateFittingCam()
     SetCamFov(previewCam, p.fov)
 end
 
-local function startFittingCam()
+local function startFittingCam(showroomVec4)
     local ped = PlayerPedId()
-    baseHeading = GetEntityHeading(ped)
+    savedReturnCoords = GetEntityCoords(ped)
+    savedReturnHead   = GetEntityHeading(ped)
+
+    DoScreenFadeOut(140)
+    Wait(160)
+
+    if showroomVec4 then
+        local sx, sy, sz, sh = showroomVec4.x, showroomVec4.y, showroomVec4.z, showroomVec4.w or 0.0
+        local okG, gz = GetGroundZFor_3dCoord(sx, sy, sz + 1.0, false)
+        local finalZ = (okG and math.abs(gz - sz) <= 2.0) and gz or (sz - 0.98)
+        SetEntityCoords(ped, sx, sy, finalZ, false, false, false, false)
+        SetEntityHeading(ped, sh)
+        baseHeading = sh
+    else
+        baseHeading = savedReturnHead
+    end
+
     camYawOffset = 0.0
     camPreset = 'full'
 
     FreezeEntityPosition(ped, true)
     ClearPedTasksImmediately(ped)
+    Wait(40)
+    showroomOrigin = GetEntityCoords(ped)
 
     previewCam = CreateCam('DEFAULT_SCRIPTED_CAMERA', true)
     updateFittingCam()
-    RenderScriptCams(true, true, 260, true, false)
+    RenderScriptCams(true, false, 0, true, false)
+
+    DoScreenFadeIn(180)
 
     CreateThread(function()
         while openClothingId ~= nil do
@@ -142,24 +165,47 @@ local function startFittingCam()
     end)
 end
 
-local function closeClothingUi(revertToSaved)
+local function closeClothingUi(revertToSaved, instant)
     if openClothingId == nil then return end
-    local ped = PlayerPedId()
+    local ped   = PlayerPedId()
     local saved = origAppearance
+    local retP  = savedReturnCoords
+    local retH  = savedReturnHead
 
     openClothingId    = nil
     previewAppearance = nil
     origAppearance    = nil
+    showroomOrigin    = nil
+    savedReturnCoords = nil
 
-    destroyFittingCam()
-    FreezeEntityPosition(ped, false)
-    SetEntityHeading(ped, baseHeading)
     SetNuiFocus(false, false)
     SendNUIMessage({ action = 'closeClothing' })
+
+    if not instant then
+        DoScreenFadeOut(120)
+        Wait(140)
+    end
+
+    destroyFittingCam()
+    if retP then
+        SetEntityCoordsNoOffset(ped, retP.x, retP.y, retP.z, false, false, false)
+        SetEntityHeading(ped, retH or baseHeading)
+    else
+        SetEntityHeading(ped, baseHeading)
+    end
+    FreezeEntityPosition(ped, false)
+
+    -- Exit private routing bucket back to the shared world
+    TriggerServerEvent('gem_shops:exitClothing')
 
     if revertToSaved and saved and GetResourceState('ewe-core') == 'started' then
         pcall(function() exports['ewe-core']:ApplyAppearance(ped, saved) end)
         TriggerEvent('ewe:appearance:applied', saved)
+    end
+
+    if not instant then
+        Wait(40)
+        DoScreenFadeIn(160)
     end
 end
 
@@ -240,7 +286,7 @@ RegisterNetEvent('gem_shops:openClothingUi', function(payload)
         gloves  = Config.GloveStyles or {},
     }
 
-    startFittingCam()
+    startFittingCam(payload.showroom or (Config.ClothingStores[payload.storeId] and Config.ClothingStores[payload.storeId].showroom))
     SetNuiFocus(true, true)
     SendNUIMessage({
         action     = 'openClothing',
@@ -511,7 +557,7 @@ end)
 
 AddEventHandler('onClientResourceStop', function(res)
     if res == GetCurrentResourceName() then
-        closeClothingUi(true)
+        closeClothingUi(true, true)
         for id, b in pairs(clothingBlips) do
             if b and DoesBlipExist(b) then RemoveBlip(b) end
             clothingBlips[id] = nil

@@ -643,18 +643,20 @@ Config.ClothingPrices = {
 }
 
 Config.ClothingStores = {
-    ['binco_strawberry']    = { label = 'Binco (Strawberry)',          brand = 'binco',     coords = vector3(   75.95, -1392.89, 29.38), showBlip = true, blipSprite = 73, blipColor = 47, blipScale = 0.68 },
-    ['binco_textile']       = { label = 'Binco (Textile City)',        brand = 'binco',     coords = vector3(  425.24,  -806.01, 29.49), showBlip = true, blipSprite = 73, blipColor = 47, blipScale = 0.68 },
-    ['binco_vespucci']      = { label = 'Binco (Vespucci Canals)',     brand = 'binco',     coords = vector3( -822.19, -1074.13, 11.33), showBlip = true, blipSprite = 73, blipColor = 47, blipScale = 0.68 },
-    ['suburban_hawick']     = { label = 'Suburban (Hawick Ave)',       brand = 'suburban',  coords = vector3(  121.76,  -224.60, 54.56), showBlip = true, blipSprite = 73, blipColor = 47, blipScale = 0.68 },
-    ['suburban_delperro']   = { label = 'Suburban (Del Perro)',        brand = 'suburban',  coords = vector3(-1192.94,  -772.69, 17.33), showBlip = true, blipSprite = 73, blipColor = 47, blipScale = 0.68 },
-    ['suburban_chumash']    = { label = 'Suburban (Chumash)',          brand = 'suburban',  coords = vector3(-3171.45,  1043.86, 20.86), showBlip = true, blipSprite = 73, blipColor = 47, blipScale = 0.68 },
-    ['suburban_harmony']    = { label = 'Suburban (Harmony)',          brand = 'suburban',  coords = vector3(  615.18,  2762.93, 42.09), showBlip = true, blipSprite = 73, blipColor = 47, blipScale = 0.68 },
-    ['ponsonbys_rockford']  = { label = 'Ponsonbys (Rockford Hills)',  brand = 'ponsonbys', coords = vector3( -712.22,  -155.35, 37.42), showBlip = true, blipSprite = 73, blipColor = 47, blipScale = 0.68 },
-    ['ponsonbys_burton']    = { label = 'Ponsonbys (Burton)',          brand = 'ponsonbys', coords = vector3( -162.66,  -303.40, 39.73), showBlip = true, blipSprite = 73, blipColor = 47, blipScale = 0.68 },
-    ['ponsonbys_morningwd'] = { label = 'Ponsonbys (Morningwood)',     brand = 'ponsonbys', coords = vector3(-1450.71,  -236.83, 49.81), showBlip = true, blipSprite = 73, blipColor = 47, blipScale = 0.68 },
-    ['discount_grapeseed']  = { label = 'Discount Store (Grapeseed)',  brand = 'discount',  coords = vector3( 1693.32,  4823.48, 42.06), showBlip = true, blipSprite = 73, blipColor = 47, blipScale = 0.68 },
-    ['discount_paleto']     = { label = 'Discount Store (Paleto Bay)', brand = 'discount',  coords = vector3(    4.25,  6512.81, 31.88), showBlip = true, blipSprite = 73, blipColor = 47, blipScale = 0.68 },
-    ['discount_senora']     = { label = 'Discount Store (Senora)',     brand = 'discount',  coords = vector3( 1196.79,  2709.56, 38.22), showBlip = true, blipSprite = 73, blipColor = 47, blipScale = 0.68 },
-    ['discount_route68']    = { label = 'Discount Store (Route 68)',   brand = 'discount',  coords = vector3(-1100.96,  2710.21, 19.11), showBlip = true, blipSprite = 73, blipColor = 47, blipScale = 0.68 },
+    -- Each store has `coords` (prompt/blip) + predetermined `showroom = vector4(x, y, z, heading)`
+    -- sourced from verified vanilla interior fitting spots (clear backdrop & lighting).
+    ['binco_strawberry']    = { label = 'Binco (Strawberry)',          brand = 'binco',     coords = vector3(   75.95, -1392.89, 29.38), showroom = vector4(   75.39, -1398.28, 29.38,   6.73), showBlip = true, blipSprite = 73, blipColor = 47, blipScale = 0.68 },
+    ['binco_textile']       = { label = 'Binco (Textile City)',        brand = 'binco',     coords = vector3(  425.24,  -806.01, 29.49), showroom = vector4(  425.91,  -801.03, 29.49, 177.79), showBlip = true, blipSprite = 73, blipColor = 47, blipScale = 0.68 },
+    ['binco_vespucci']      = { label = 'Binco (Vespucci Canals)',     brand = 'binco',     coords = vector3( -822.19, -1074.13, 11.33), showroom = vector4( -827.39, -1075.93, 11.33, 294.31), showBlip = true, blipSprite = 73, blipColor = 47, blipScale = 0.68 },
+    ['suburban_hawick']     = { label = 'Suburban (Hawick Ave)',       brand = 'suburban',  coords = vector3(  121.76,  -224.60, 54.56), showroom = vector4(  124.82,  -224.36, 54.56, 335.41), showBlip = true, blipSprite = 73, blipColor = 47, blipScale = 0.68 },
+    ['suburban_delperro']   = { label = 'Suburban (Del Perro)',        brand = 'suburban',  coords = vector3(-1192.94,  -772.69, 17.33), showroom = vector4(-1192.61,  -768.40, 17.32, 216.60), showBlip = true, blipSprite = 73, blipColor = 47, blipScale = 0.68 },
+    ['suburban_chumash']    = { label = 'Suburban (Chumash)',          brand = 'suburban',  coords = vector3(-3171.45,  1043.86, 20.86), showroom = vector4(-3171.32,  1043.56, 20.86, 334.30), showBlip = true, blipSprite = 73, blipColor = 47, blipScale = 0.68 },
+    ['suburban_harmony']    = { label = 'Suburban (Harmony)',          brand = 'suburban',  coords = vector3(  615.18,  2762.93, 42.09), showroom = vector4(  615.35,  2762.72, 42.09, 170.51), showBlip = true, blipSprite = 73, blipColor = 47, blipScale = 0.68 },
+    ['ponsonbys_rockford']  = { label = 'Ponsonbys (Rockford Hills)',  brand = 'ponsonbys', coords = vector3( -712.22,  -155.35, 37.42), showroom = vector4( -705.50,  -149.22, 37.42, 122.00), showBlip = true, blipSprite = 73, blipColor = 47, blipScale = 0.68 },
+    ['ponsonbys_burton']    = { label = 'Ponsonbys (Burton)',          brand = 'ponsonbys', coords = vector3( -162.66,  -303.40, 39.73), showroom = vector4( -168.73,  -301.41, 39.73, 238.67), showBlip = true, blipSprite = 73, blipColor = 47, blipScale = 0.68 },
+    ['ponsonbys_morningwd'] = { label = 'Ponsonbys (Morningwood)',     brand = 'ponsonbys', coords = vector3(-1450.71,  -236.83, 49.81), showroom = vector4(-1445.86,  -240.78, 49.82,  36.17), showBlip = true, blipSprite = 73, blipColor = 47, blipScale = 0.68 },
+    ['discount_grapeseed']  = { label = 'Discount Store (Grapeseed)',  brand = 'discount',  coords = vector3( 1693.32,  4823.48, 42.06), showroom = vector4( 1693.20,  4828.11, 42.07, 188.66), showBlip = true, blipSprite = 73, blipColor = 47, blipScale = 0.68 },
+    ['discount_paleto']     = { label = 'Discount Store (Paleto Bay)', brand = 'discount',  coords = vector3(    4.25,  6512.81, 31.88), showroom = vector4(    9.22,  6515.74, 31.88, 131.27), showBlip = true, blipSprite = 73, blipColor = 47, blipScale = 0.68 },
+    ['discount_senora']     = { label = 'Discount Store (Senora)',     brand = 'discount',  coords = vector3( 1196.79,  2709.56, 38.22), showroom = vector4( 1191.61,  2710.91, 38.22, 269.96), showBlip = true, blipSprite = 73, blipColor = 47, blipScale = 0.68 },
+    ['discount_route68']    = { label = 'Discount Store (Route 68)',   brand = 'discount',  coords = vector3(-1100.96,  2710.21, 19.11), showroom = vector4(-1105.52,  2707.79, 19.11, 317.19), showBlip = true, blipSprite = 73, blipColor = 47, blipScale = 0.68 },
 }
