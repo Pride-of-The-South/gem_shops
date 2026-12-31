@@ -29,10 +29,12 @@ shared_scripts {
 
 server_scripts {
     'server/main.lua',
+    'server/outfits.lua',
     'server/clothing.lua',
 }
 
 client_scripts {
     'client/main.lua',
+    'client/outfits.lua',
     'client/clothing.lua',
 }

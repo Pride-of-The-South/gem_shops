@@ -300,6 +300,31 @@ local function fetchSavedOutfits(charId)
     return list
 end
 
+-- Hook into the standalone core-ready `server/outfits.lua` module so any character
+-- auto-provisioned with a starter outfit also has it stored in `gem_outfits`.
+if GemOutfits then
+    GemOutfits.OnEnsureSavedStarter = function(charId, outfitName, patch)
+        if not charId or type(patch) ~= 'table' then return end
+        local existing = fetchSavedOutfits(charId)
+        if #existing > 0 then return end
+        local safeName = tostring(outfitName or 'Starter Outfit'):sub(1, 32)
+        if useOxMySQL then
+            exports.oxmysql:insert_async(
+                'INSERT INTO gem_outfits (character_id, name, appearance, created_at) VALUES (?, ?, ?, ?)',
+                { charId, safeName, json.encode(patch), os.time() }
+            )
+        else
+            local id = fallbackStore.nextOutfitId
+            fallbackStore.nextOutfitId = id + 1
+            fallbackStore.outfits[charId] = fallbackStore.outfits[charId] or {}
+            table.insert(fallbackStore.outfits[charId], {
+                id = id, name = safeName, appearance = patch, createdAt = os.time(),
+            })
+            saveJsonFallback()
+        end
+    end
+end
+
 local function hasEquippedBodyArmour(src)
     local inv = GemShopsServer and GemShopsServer.getInventory and GemShopsServer.getInventory()
     if inv then
@@ -419,6 +444,11 @@ RegisterNetEvent('gem_shops:requestOpenClothing', function(storeId)
     -- Isolate player in a private empty routing bucket so nobody walks in front of the showroom camera
     enterShowroomSession(src, storeId)
 
+    -- Ensure character has a starter outfit stored & packed if they haven't had one yet
+    if GemOutfits and GemOutfits.EnsureCharacterOutfit then
+        GemOutfits.EnsureCharacterOutfit(src)
+    end
+
     local brand = store.brand or 'binco'
     local brandMeta = (Config.BrandMeta and Config.BrandMeta[brand]) or { name = store.label, tagline = 'Clothing Store' }
     local owned = fetchOwnedMap(char.id)
@@ -461,6 +491,11 @@ RegisterNetEvent('gem_shops:buyCuratedClothing', function(reqId, storeId, sel)
     if type(sel) ~= 'table' then
         TriggerClientEvent('gem_shops:clothingResult', src, reqId, false, 'Invalid selection.', GemShopsServer.getPlayerCash(src), nil, nil)
         return
+    end
+
+    -- Ensure character has a starter outfit stored & packed if they haven't had one yet
+    if GemOutfits and GemOutfits.EnsureCharacterOutfit then
+        GemOutfits.EnsureCharacterOutfit(src)
     end
 
     local brand = store.brand or 'binco'
@@ -692,6 +727,9 @@ RegisterNetEvent('gem_shops:buyCuratedClothing', function(reqId, storeId, sel)
             TriggerClientEvent('gem_shops:clothingResult', src, reqId, false, 'Could not save outfit — payment refunded.', GemShopsServer.getPlayerCash(src), nil, owned, carriedWearables)
             return
         end
+        if (patch.top ~= nil or patch.pants ~= nil or patch.shoes ~= nil) and GemOutfits and GemOutfits.SetCurrentOutfitName then
+            GemOutfits.SetCurrentOutfitName(src, 'Custom Outfit')
+        end
     end
 
     -- Apply ewe-inventory wearable equipment actions (add/equip/unequip)
@@ -760,9 +798,9 @@ RegisterNetEvent('gem_shops:buyCuratedClothing', function(reqId, storeId, sel)
 end)
 
 -- =============================================================================
--- SAVED OUTFITS (SAVE / WEAR / DELETE)
+-- SAVED OUTFITS (SAVE / WEAR / PACK 1-SLOT ITEM / DELETE)
 -- =============================================================================
-RegisterNetEvent('gem_shops:saveOutfit', function(reqId, storeId, rawName)
+RegisterNetEvent('gem_shops:saveOutfit', function(reqId, storeId, rawName, packItem)
     local src = source
     local store, err = checkClothingStoreAccess(src, storeId)
     if not store then
@@ -810,8 +848,70 @@ RegisterNetEvent('gem_shops:saveOutfit', function(reqId, storeId, rawName)
         saveJsonFallback()
     end
 
+    if GemOutfits and GemOutfits.SetCurrentOutfitName then
+        GemOutfits.SetCurrentOutfitName(src, name)
+    end
+
     local updated = fetchSavedOutfits(char.id)
+    if packItem == true and GemOutfits and GemOutfits.GiveOutfitItem then
+        local okPack, whereOrErr = GemOutfits.GiveOutfitItem(src, name, patch, char.gender)
+        if okPack then
+            TriggerClientEvent('gem_shops:outfitResult', src, reqId, true, ('Saved "%s" & packed 1-slot item into your %s!'):format(name, tostring(whereOrErr)), updated, char.appearance)
+        else
+            TriggerClientEvent('gem_shops:outfitResult', src, reqId, true, ('Saved "%s", but could not pack item: %s'):format(name, tostring(whereOrErr)), updated, char.appearance)
+        end
+        return
+    end
+
     TriggerClientEvent('gem_shops:outfitResult', src, reqId, true, ('Saved outfit "%s".'):format(name), updated, char.appearance)
+end)
+
+RegisterNetEvent('gem_shops:packOutfit', function(reqId, storeId, outfitId)
+    local src = source
+    local store, err = checkClothingStoreAccess(src, storeId)
+    if not store then
+        TriggerClientEvent('gem_shops:outfitResult', src, reqId, false, err, nil, nil)
+        return
+    end
+
+    local char = getCharacterInfo(src)
+    if not char then
+        TriggerClientEvent('gem_shops:outfitResult', src, reqId, false, 'Character unavailable.', nil, nil)
+        return
+    end
+
+    if not GemOutfits or not GemOutfits.GiveOutfitItem then
+        TriggerClientEvent('gem_shops:outfitResult', src, reqId, false, 'Outfit item system unavailable.', nil, nil)
+        return
+    end
+
+    outfitId = tonumber(outfitId)
+    local outfits = fetchSavedOutfits(char.id)
+    local target = nil
+    for i = 1, #outfits do
+        if outfits[i].id == outfitId then
+            target = outfits[i]
+            break
+        end
+    end
+    if not target then
+        TriggerClientEvent('gem_shops:outfitResult', src, reqId, false, 'Saved outfit not found.', outfits, nil)
+        return
+    end
+
+    local patch = cleanOutfitPatch(target.appearance)
+    if not patch then
+        TriggerClientEvent('gem_shops:outfitResult', src, reqId, false, 'Outfit data invalid.', outfits, nil)
+        return
+    end
+
+    local okPack, whereOrErr = GemOutfits.GiveOutfitItem(src, target.name, patch, char.gender)
+    if not okPack then
+        TriggerClientEvent('gem_shops:outfitResult', src, reqId, false, tostring(whereOrErr or 'Not enough space (1 slot required).'), outfits, nil)
+        return
+    end
+
+    TriggerClientEvent('gem_shops:outfitResult', src, reqId, true, ('Packed "%s" (1-slot item) into your %s!'):format(target.name, tostring(whereOrErr)), outfits, nil)
 end)
 
 RegisterNetEvent('gem_shops:wearOutfit', function(reqId, storeId, outfitId)
@@ -852,6 +952,10 @@ RegisterNetEvent('gem_shops:wearOutfit', function(reqId, storeId, outfitId)
     if not okUpd or saved ~= true then
         TriggerClientEvent('gem_shops:outfitResult', src, reqId, false, 'Could not apply saved outfit.', outfits, nil)
         return
+    end
+
+    if GemOutfits and GemOutfits.SetCurrentOutfitName then
+        GemOutfits.SetCurrentOutfitName(src, target.name)
     end
 
     local updatedChar = getCharacterInfo(src)

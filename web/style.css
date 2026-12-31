@@ -991,6 +991,13 @@ body.clothing-mode {
     outline: 1px solid var(--accent);
 }
 
+.cl-outfit-tip {
+    font-size: 0.72rem;
+    color: var(--muted);
+    line-height: 1.35;
+    padding: 0 0.1rem 0.25rem;
+}
+
 .cl-outfit-actions {
     display: flex;
     gap: 0.35rem;
@@ -999,13 +1006,25 @@ body.clothing-mode {
 
 .cl-outfit-actions button {
     flex: 1;
-    padding: 0.36rem 0.5rem;
-    font-size: 0.75rem;
+    padding: 0.36rem 0.45rem;
+    font-size: 0.73rem;
     border: 1px solid var(--line);
 }
 
+.cl-outfit-actions .btn-pack {
+    flex: 1.15;
+    color: #fcd34d;
+    border-color: rgba(245, 158, 11, 0.38);
+}
+
+.cl-outfit-actions .btn-pack:hover:not(:disabled) {
+    background: rgba(245, 158, 11, 0.18);
+    border-color: var(--accent);
+    color: #fff;
+}
+
 .cl-outfit-actions .btn-del {
-    flex: 0.45;
+    flex: 0.48;
     color: #fda4af;
 }
 

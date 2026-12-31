@@ -1025,12 +1025,8 @@
         inp.type = 'text';
         inp.maxLength = 32;
         inp.placeholder = 'Name your current worn outfit...';
-        const btn = document.createElement('button');
-        btn.type = 'button';
-        btn.className = 'btn-primary';
-        btn.style.flex = '0 0 auto';
-        btn.textContent = 'Save';
-        btn.addEventListener('click', () => {
+
+        const submitSave = (pack) => {
             if (clState.busy) return;
             const name = (inp.value || '').trim();
             if (name.length < 2) {
@@ -1038,20 +1034,41 @@
                 return;
             }
             clState.busy = true;
-            postNui('outfitSave', { name }).then((res) => {
+            postNui('outfitSave', { name, pack }).then((res) => {
                 clState.busy = false;
                 if (res && Array.isArray(res.outfits)) clState.outfits = res.outfits;
                 showClStatus((res && res.message) || 'Could not save outfit.', Boolean(res && res.ok));
                 renderClothingBody();
             });
-        });
-        saveBox.append(inp, btn);
+        };
+
+        const btn = document.createElement('button');
+        btn.type = 'button';
+        btn.className = 'btn-ghost';
+        btn.style.flex = '0 0 auto';
+        btn.textContent = 'Save';
+        btn.addEventListener('click', () => submitSave(false));
+
+        const packSaveBtn = document.createElement('button');
+        packSaveBtn.type = 'button';
+        packSaveBtn.className = 'btn-primary';
+        packSaveBtn.style.flex = '0 0 auto';
+        packSaveBtn.title = 'Save outfit & pack a 1-slot item into your inventory';
+        packSaveBtn.textContent = 'Save + Pack';
+        packSaveBtn.addEventListener('click', () => submitSave(true));
+
+        saveBox.append(inp, btn, packSaveBtn);
         clBody.appendChild(saveBox);
+
+        const tipNote = document.createElement('div');
+        tipNote.className = 'cl-outfit-tip';
+        tipNote.textContent = 'Pack any outfit into a 1-slot inventory item to swap on the go or stash in a vehicle trunk.';
+        clBody.appendChild(tipNote);
 
         if (!clState.outfits || clState.outfits.length === 0) {
             const note = document.createElement('div');
             note.className = 'empty-note';
-            note.textContent = 'No saved outfits yet. Buy & wear a look first, then save it here for 1-click swapping!';
+            note.textContent = 'No saved outfits yet. Buy & wear a look first, then save or pack it here!';
             clBody.appendChild(note);
             return;
         }
@@ -1063,7 +1080,7 @@
                 <div class="cl-item-head">
                     <div class="cl-item-title">
                         <strong>${o.name}</strong>
-                        <small>Saved Outfit • Free to equip</small>
+                        <small>Saved Outfit • 1-slot packable item</small>
                     </div>
                     <span class="cl-tag owned">SAVED</span>
                 </div>
@@ -1097,10 +1114,25 @@
                 });
             });
 
+            const packBtn = document.createElement('button');
+            packBtn.type = 'button';
+            packBtn.className = 'btn-pack';
+            packBtn.title = 'Add a 1-slot Outfit item to your inventory';
+            packBtn.textContent = 'Pack (1×1)';
+            packBtn.addEventListener('click', (e) => {
+                e.stopPropagation();
+                if (clState.busy) return;
+                clState.busy = true;
+                postNui('outfitPack', { id: o.id }).then((res) => {
+                    clState.busy = false;
+                    showClStatus((res && res.message) || 'Could not pack outfit.', Boolean(res && res.ok));
+                });
+            });
+
             const delBtn = document.createElement('button');
             delBtn.type = 'button';
             delBtn.className = 'btn-del';
-            delBtn.textContent = 'Delete';
+            delBtn.textContent = 'Del';
             delBtn.addEventListener('click', (e) => {
                 e.stopPropagation();
                 if (clState.busy) return;
@@ -1113,7 +1145,7 @@
                 });
             });
 
-            actions.append(previewBtn, wearBtn, delBtn);
+            actions.append(previewBtn, wearBtn, packBtn, delBtn);
             card.appendChild(actions);
             clBody.appendChild(card);
         });

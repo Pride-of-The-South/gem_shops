@@ -595,7 +595,15 @@ RegisterNUICallback('outfitSave', function(data, cb)
         cb({ ok = false, message = 'Invalid outfit name.' })
         return
     end
-    awaitServerRequest('gem_shops:saveOutfit', { data.name or '' }, cb)
+    awaitServerRequest('gem_shops:saveOutfit', { data.name or '', data.pack == true }, cb)
+end)
+
+RegisterNUICallback('outfitPack', function(data, cb)
+    if not openClothingId or type(data) ~= 'table' then
+        cb({ ok = false, message = 'Invalid outfit.' })
+        return
+    end
+    awaitServerRequest('gem_shops:packOutfit', { data.id }, cb)
 end)
 
 RegisterNUICallback('outfitWear', function(data, cb)
